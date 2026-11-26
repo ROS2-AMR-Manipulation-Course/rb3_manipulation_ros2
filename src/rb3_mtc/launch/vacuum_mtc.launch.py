@@ -11,23 +11,11 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from moveit_configs_utils import MoveItConfigsBuilder
+from rb3_moveit_config.moveit_config import rb3_moveit_configs
 
 
 def launch_setup(context):
-    mc = (
-        MoveItConfigsBuilder("rb3", package_name="rb3_moveit_config")
-        .robot_description(file_path="config/rb3.urdf.xacro",
-                           mappings={"model_id": LaunchConfiguration("model_id").perform(context), "tool": "vacuum",
-                                     "use_fake_hardware": "true"})
-        .robot_description_semantic(file_path="config/rb3_vacuum.srdf")
-        .robot_description_kinematics(file_path="config/kinematics.yaml")
-        .joint_limits(file_path="config/joint_limits.yaml")
-        .pilz_cartesian_limits(file_path="config/pilz_cartesian_limits.yaml")
-        .trajectory_execution(file_path="config/moveit_controllers_arm_only.yaml")
-        .planning_pipelines(pipelines=["ompl", "pilz_industrial_motion_planner"])
-        .to_moveit_configs()
-    )
+    mc = rb3_moveit_configs(tool="vacuum", model_id=LaunchConfiguration("model_id").perform(context))
     boolean = lambda n: ParameterValue(LaunchConfiguration(n), value_type=bool)  # noqa: E731
     return [Node(
         package="rb3_mtc", executable="vacuum_mtc_node", name="vacuum_mtc", output="screen",

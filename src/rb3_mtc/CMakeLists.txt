@@ -15,24 +15,30 @@ find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(std_srvs REQUIRED)
 
-# gripper pick-and-place (library, also used by the gtest) and its node
-add_library(rb3_mtc_lib src/common/scene_utils.cpp src/gripper/config.cpp src/gripper/tasks.cpp src/gripper/perception.cpp)
-target_include_directories(rb3_mtc_lib PUBLIC
+set(RB3_MTC_DEPS rclcpp moveit_task_constructor_core moveit_ros_planning_interface moveit_msgs geometry_msgs
+  tf2_geometry_msgs tf2_ros)
+
+# shared by both programs: planning-scene boxes, task and planner setup
+add_library(rb3_mtc_common src/common/scene_utils.cpp src/common/task_utils.cpp)
+target_include_directories(rb3_mtc_common PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-ament_target_dependencies(rb3_mtc_lib PUBLIC rclcpp moveit_task_constructor_core moveit_ros_planning_interface
-  moveit_msgs geometry_msgs tf2_geometry_msgs tf2_ros)
+ament_target_dependencies(rb3_mtc_common PUBLIC ${RB3_MTC_DEPS})
+
+# gripper pick-and-place (library, also used by the gtest) and its node
+add_library(rb3_mtc_lib src/gripper/config.cpp src/gripper/tasks.cpp src/gripper/perception.cpp)
+target_link_libraries(rb3_mtc_lib PUBLIC rb3_mtc_common)
+ament_target_dependencies(rb3_mtc_lib PUBLIC ${RB3_MTC_DEPS})
 
 add_executable(rb3_mtc_node src/gripper/mtc_node.cpp)
 target_link_libraries(rb3_mtc_node rb3_mtc_lib)
 
 # vacuum pick-and-place (warehouse world of rb3_sim)
 add_executable(vacuum_mtc_node src/vacuum/node.cpp src/vacuum/config.cpp src/vacuum/tasks.cpp)
-target_include_directories(vacuum_mtc_node PRIVATE include)
-ament_target_dependencies(vacuum_mtc_node rclcpp moveit_task_constructor_core moveit_ros_planning_interface
-  moveit_msgs geometry_msgs std_srvs)
+target_link_libraries(vacuum_mtc_node rb3_mtc_common)
+ament_target_dependencies(vacuum_mtc_node ${RB3_MTC_DEPS} std_srvs)
 
-install(TARGETS rb3_mtc_lib EXPORT export_rb3_mtc_lib ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
+install(TARGETS rb3_mtc_common rb3_mtc_lib EXPORT export_rb3_mtc_lib ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(TARGETS rb3_mtc_node vacuum_mtc_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})

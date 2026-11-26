@@ -9,24 +9,11 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from moveit_configs_utils import MoveItConfigsBuilder
+from rb3_moveit_config.moveit_config import rb3_moveit_configs
 
 
 def launch_setup(context):
-    moveit_config = (
-        MoveItConfigsBuilder("rb3", package_name="rb3_moveit_config")
-        .robot_description(
-            file_path="config/rb3.urdf.xacro",
-            mappings={"model_id": "rb3_1200e", "with_gripper": "true", "use_fake_hardware": "true"},
-        )
-        .robot_description_semantic(file_path="config/rb3.srdf")
-        .robot_description_kinematics(file_path="config/kinematics.yaml")
-        .joint_limits(file_path="config/joint_limits.yaml")
-        .pilz_cartesian_limits(file_path="config/pilz_cartesian_limits.yaml")
-        .trajectory_execution(file_path="config/moveit_controllers.yaml")
-        .planning_pipelines(pipelines=["ompl", "pilz_industrial_motion_planner"])
-        .to_moveit_configs()
-    )
+    moveit_config = rb3_moveit_configs(tool="two_finger")
     params = PathJoinSubstitution([FindPackageShare("rb3_mtc"), "config", "mtc_params.yaml"])
     return [
         Node(

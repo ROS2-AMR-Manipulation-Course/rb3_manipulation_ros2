@@ -30,18 +30,12 @@ struct Builder
 
   std::shared_ptr<mtc::solvers::PipelinePlanner> pipeline() const
   {
-    auto p = std::make_shared<mtc::solvers::PipelinePlanner>(node, cfg.pipeline, cfg.planner_id);
-    p->setMaxVelocityScalingFactor(cfg.velocity_scale);
-    p->setMaxAccelerationScalingFactor(cfg.acceleration_scale);
-    return p;
+    return rb3_mtc::makePipelinePlanner(node, cfg.pipeline, cfg.planner_id, cfg.velocity_scale, cfg.acceleration_scale);
   }
 
   geometry_msgs::msg::PoseStamped ikFrame() const
   {
-    geometry_msgs::msg::PoseStamped f;
-    f.header.frame_id = cfg.ik_frame;
-    f.pose.orientation.w = 1.0;
-    return f;
+    return rb3_mtc::frameOrigin(cfg.ik_frame);
   }
 
   mtc::Stage* current()
@@ -164,16 +158,7 @@ struct Builder
 
 TaskPtr newTask(const rclcpp::Node::SharedPtr& node, const Config& cfg, const std::string& name)
 {
-  auto task = std::make_unique<mtc::Task>();
-  task->stages()->setName(name);
-  task->loadRobotModel(node);
-  task->setProperty("group", cfg.arm_group);
-  task->setProperty("eef", cfg.eef);
-  geometry_msgs::msg::PoseStamped f;
-  f.header.frame_id = cfg.ik_frame;
-  f.pose.orientation.w = 1.0;
-  task->setProperty("ik_frame", f);
-  return task;
+  return rb3_mtc::newTask(node, name, cfg.arm_group, cfg.eef, cfg.ik_frame);
 }
 
 const Object& object(const Config& cfg, const std::string& name)

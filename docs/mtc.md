@@ -23,7 +23,7 @@ The node prints `RESULT task=... solutions=N error_code=...`, `BEST_COST`, and, 
 ## Package
 ```
 rb3_mtc/  include/rb3_mtc/{common,gripper,vacuum}/
-          src/common/     scene_utils.cpp
+          src/common/     scene_utils (planning-scene boxes), task_utils (task and planner setup); used by both programs
           src/gripper/    config, tasks, perception, mtc_node   -> rb3_mtc_node
           src/vacuum/     config, tasks, node                   -> vacuum_mtc_node (docs/vacuum_mtc.md)
           config/         mtc_params.yaml, vacuum_task.yaml, no_overrides.yaml

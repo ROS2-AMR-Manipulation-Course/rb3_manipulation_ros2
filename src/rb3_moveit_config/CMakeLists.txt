@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.8)
 project(rb3_moveit_config)
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+
+# shared MoveIt setup, imported by the launch files here and in rb3_mtc
+ament_python_install_package(${PROJECT_NAME})
 
 install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME}

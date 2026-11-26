@@ -99,3 +99,6 @@ All **TESTED**. No orphan processes after the runs. Upstream `rbpodo_ros2` is un
 | Plan fails: start state in collision | collision matrix out of date after mesh/model change | re-run `compute_collision_matrix.py` with `move_group` up |
 | Pilz or time parameterization errors | missing acceleration limits | check `joint_limits.yaml` |
 | "Failed to execute: start state deviates" | state moved more than `allowed_start_tolerance` (0.02 rad) | wait for the arm to settle, or enlarge slightly |
+
+## Shared MoveIt setup
+The MoveIt parameters are assembled in one place: `rb3_moveit_config/rb3_moveit_config/moveit_config.py`, function `rb3_moveit_configs(tool, model_id, kinematics, publish_semantic)`. `move_group.launch.py`, `rb3_mtc mtc.launch.py` and `rb3_mtc vacuum_mtc.launch.py` all use it. To change a pipeline, limit file, SRDF or controller list, edit that function, not the launch files.

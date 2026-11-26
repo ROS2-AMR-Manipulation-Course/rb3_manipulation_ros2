@@ -6,13 +6,10 @@
 #include <iostream>
 #include <thread>
 
-#include <geometry_msgs/msg/pose.hpp>
-#include <moveit/planning_scene_interface/planning_scene_interface.h>
-#include <moveit_msgs/msg/collision_object.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include <shape_msgs/msg/solid_primitive.hpp>
 #include <std_srvs/srv/set_bool.hpp>
 
+#include "rb3_mtc/common/scene_utils.hpp"
 #include "rb3_mtc/vacuum/config.hpp"
 #include "rb3_mtc/vacuum/tasks.hpp"
 
@@ -20,47 +17,17 @@ using namespace rb3_vacuum;
 
 namespace
 {
-moveit_msgs::msg::CollisionObject makeBox(const Box& b, const std::string& frame)
+rb3_mtc::BoxSpec toSpec(const Box& b, const std::string& frame)
 {
-  moveit_msgs::msg::CollisionObject o;
-  o.id = b.name;
-  o.header.frame_id = frame;
-  shape_msgs::msg::SolidPrimitive s;
-  s.type = shape_msgs::msg::SolidPrimitive::BOX;
-  s.dimensions = { b.size[0], b.size[1], b.size[2] };
-  geometry_msgs::msg::Pose p;
-  p.position.x = b.position[0];
-  p.position.y = b.position[1];
-  p.position.z = b.position[2];
-  p.orientation.z = std::sin(b.yaw / 2.0);
-  p.orientation.w = std::cos(b.yaw / 2.0);
-  o.primitives.push_back(s);
-  o.primitive_poses.push_back(p);
-  o.operation = moveit_msgs::msg::CollisionObject::ADD;
-  return o;
-}
-
-void cleanScene(const std::vector<std::string>& names, const std::string& link)
-{
-  moveit::planning_interface::PlanningSceneInterface psi;
-  for (const auto& kv : psi.getAttachedObjects(names))  // only those that really are attached
-  {
-    moveit_msgs::msg::AttachedCollisionObject aco;
-    aco.link_name = kv.second.link_name.empty() ? link : kv.second.link_name;
-    aco.object.id = kv.first;
-    aco.object.operation = moveit_msgs::msg::CollisionObject::REMOVE;
-    psi.applyAttachedCollisionObject(aco);
-  }
-  psi.removeCollisionObjects(names);
+  return { b.name, frame, b.position, b.size, b.yaw };
 }
 
 bool addBoxes(const std::vector<Box>& boxes, const std::string& frame)
 {
-  moveit::planning_interface::PlanningSceneInterface psi;
-  std::vector<moveit_msgs::msg::CollisionObject> objs;
+  std::vector<rb3_mtc::BoxSpec> specs;
   for (const auto& b : boxes)
-    objs.push_back(makeBox(b, frame));
-  return psi.applyCollisionObjects(objs);
+    specs.push_back(toSpec(b, frame));
+  return rb3_mtc::addBoxes(specs);
 }
 
 // Calls /vacuum/set_suction. Returns true on success; prints the node's message.
@@ -119,7 +86,7 @@ int main(int argc, char** argv)
     }
     for (const auto& b : cfg.obstacles)
       names.push_back(b.name);
-    cleanScene(names, cfg.attach_link);
+    rb3_mtc::cleanScene(names, cfg.attach_link);
     if (!addBoxes(scene, cfg.world_frame))
       throw std::runtime_error("could not add the collision objects to the planning scene");
 
@@ -190,7 +157,7 @@ int main(int argc, char** argv)
       const auto off = slotOf(o);
       o.position = { zn.position[0] + off[0], zn.position[1] + off[1], zn.floor_z + o.size[2] / 2.0 + 0.002 };
       o.yaw = 0.0;
-      cleanScene({ obj }, cfg.attach_link);
+      rb3_mtc::cleanScene({ obj }, cfg.attach_link);
       addBoxes({ o }, cfg.world_frame);
     };
 
@@ -226,7 +193,7 @@ int main(int argc, char** argv)
     if (node->has_parameter("keep_alive") && node->get_parameter("keep_alive").as_bool())
       std::this_thread::sleep_for(std::chrono::hours(24));
     if (node->has_parameter("remove_scene_on_exit") && node->get_parameter("remove_scene_on_exit").as_bool())
-      cleanScene(names, cfg.attach_link);
+      rb3_mtc::cleanScene(names, cfg.attach_link);
   }
   catch (const std::exception& e)
   {

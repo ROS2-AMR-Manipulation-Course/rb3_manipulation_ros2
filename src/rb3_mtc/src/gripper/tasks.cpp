@@ -18,24 +18,12 @@ namespace
 {
 TaskPtr newTask(const rclcpp::Node::SharedPtr& node, const Config& cfg, const std::string& name)
 {
-  auto task = std::make_unique<mtc::Task>();
-  task->stages()->setName(name);
-  task->loadRobotModel(node);
-  task->setProperty("group", cfg.arm_group);
-  task->setProperty("eef", cfg.eef);
-  geometry_msgs::msg::PoseStamped ik_frame;
-  ik_frame.header.frame_id = cfg.ik_frame;
-  ik_frame.pose.orientation.w = 1.0;
-  task->setProperty("ik_frame", ik_frame);
-  return task;
+  return rb3_mtc::newTask(node, name, cfg.arm_group, cfg.eef, cfg.ik_frame);
 }
 
 std::shared_ptr<mtc::solvers::PipelinePlanner> pipeline(const rclcpp::Node::SharedPtr& node, const Config& cfg)
 {
-  auto p = std::make_shared<mtc::solvers::PipelinePlanner>(node, cfg.pipeline, cfg.planner_id);
-  p->setMaxVelocityScalingFactor(cfg.velocity_scale);
-  p->setMaxAccelerationScalingFactor(cfg.acceleration_scale);
-  return p;
+  return makePipelinePlanner(node, cfg.pipeline, cfg.planner_id, cfg.velocity_scale, cfg.acceleration_scale);
 }
 
 std::shared_ptr<mtc::solvers::JointInterpolationPlanner> interpolation(const Config& cfg)

@@ -6,11 +6,12 @@
 #include <moveit/task_constructor/task.h>
 #include <rclcpp/rclcpp.hpp>
 
+#include "rb3_mtc/common/task_utils.hpp"
 #include "rb3_mtc/vacuum/config.hpp"
 
 namespace rb3_vacuum
 {
-using TaskPtr = std::unique_ptr<moveit::task_constructor::Task>;
+using rb3_mtc::TaskPtr;
 
 // Whole chain in ONE task, used to validate the plan: CurrentState -> Connect -> approach + grasp IK -> attach package ->
 // lift -> Connect -> lower + place IK -> detach -> retreat -> home. Suction is not a stage (MTC has no service stage).
