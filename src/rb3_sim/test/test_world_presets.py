@@ -87,3 +87,11 @@ def test_later_launch_files_see_real_values_not_empty_placeholders(world, spawn_
     assert context.launch_configurations["spawn_z"] == spawn_z
     assert context.launch_configurations["world_name"] == world_name
     assert context.launch_configurations["tool"] != ""
+
+
+def test_only_the_warehouse_has_the_controllable_belt():
+    # the conveyor world's belt runs by itself and must not get a second publisher on its speed topic
+    assert resolve(world="warehouse")["belt"] is True
+    assert resolve(world="warehouse_sorting.sdf")["belt"] is True
+    for world in ("empty", "pick_place", "conveyor", "drawing"):
+        assert resolve(world=world)["belt"] is False

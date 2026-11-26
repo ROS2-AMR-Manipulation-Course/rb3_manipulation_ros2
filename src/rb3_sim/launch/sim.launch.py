@@ -104,6 +104,7 @@ def resolve_world(args, share):
             share, "config", preset.get("suction_config", "pick_place_suction.yaml"))),
         "spawn_packages": spawn_packages == "true",
         "camera_pose": camera_pose if camera == "true" else None,
+        "belt": preset.get("belt", False),
     }
 
 
@@ -251,6 +252,9 @@ def launch_setup(context):
         actions.append(Node(package="rb3_sim", executable="package_spawner.py", output="screen",
                             parameters=[{"use_sim_time": True, "world_name": run["world_name"],
                                          "interval": float(LaunchConfiguration("interval").perform(context))}]))
+    if run["belt"]:  # starts stopped; ros2 service call /conveyor/set_running std_srvs/srv/SetBool "{data: true}"
+        actions.append(Node(package="rb3_sim", executable="conveyor_node.py", output="screen",
+                            parameters=[{"use_sim_time": False}]))  # its timer must run before /clock arrives
     if run["camera_pose"]:
         actions += camera_nodes(sim_share, run["camera_pose"], float(run["spawn_z"]))
     return actions

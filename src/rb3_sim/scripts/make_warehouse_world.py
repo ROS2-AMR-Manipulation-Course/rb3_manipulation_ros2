@@ -15,6 +15,11 @@ import sys
 PED_H = 0.20
 PED = 0.40
 CONV_X, CONV_Y, CONV_L, CONV_W, CONV_TOP = 0.0, 0.70, 1.4, 0.5, 0.75
+# driven rollers that form the moving belt (the mechanism of make_conveyor_world.py, tested there with small cartons)
+# ROLLER_L must stay clear of the guide rails: their undersides are at the roller tops and their inner faces 0.46 apart.
+# Longer rollers rubbed on the rails in Gazebo and the belt ran at only 0.04-0.06 m/s instead of 0.15.
+ROLLER_R, ROLLER_PITCH, ROLLER_L = 0.02, 0.05, 0.45
+N_ROLLERS = int(round(CONV_L / ROLLER_PITCH))
 ST_TOP, ST_SIZE, BIN_H = 0.40, 0.50, 0.15
 ST_X = (-0.87, -0.29, 0.29, 0.87)   # x of the zone signs on the fence (one every 0.58 m)
 # Stations on an arc of radius 0.95 m around the robot (angles 195, 235, 305, 345 deg): tool-down placing needs the bins
@@ -77,6 +82,10 @@ class Link:
             sf = (f"<surface><friction><ode><mu>{mu}</mu><mu2>{mu}</mu2></ode></friction></surface>" if mu else "")
             self.out.append(f'<collision name="c{i}"><pose>{pose(p, rpy)}</pose>{g}{sf}</collision>')
 
+    def scene_box(self, size, p):
+        """A box for the MoveIt planning scene only: nothing is added to the Gazebo world."""
+        self.cboxes.append((tuple(float(v) for v in size), tuple(float(v) for v in p), 0.0))
+
     def cyl(self, r, l, p, c, collide=True, rpy=(0, 0, 0)):
         self.n += 1
         i = self.n
@@ -104,13 +113,12 @@ def pedestal():
 def conveyor():
     L = Link('conveyor')
     cx, cy = CONV_X, CONV_Y
-    L.box((CONV_L, CONV_W, 0.04), (cx, cy, CONV_TOP - 0.02), DARK, mu=0.8, rough=0.95)       # belt, top = CONV_TOP
+    L.scene_box((CONV_L, CONV_W, 0.04), (cx, cy, CONV_TOP - 0.02))       # MoveIt: the belt is one solid slab, top = CONV_TOP
     L.box((CONV_L + 0.1, 0.03, 0.14), (cx, cy - CONV_W / 2 - 0.015, CONV_TOP - 0.07), STEEL, metal=0.6)
     L.box((CONV_L + 0.1, 0.03, 0.14), (cx, cy + CONV_W / 2 + 0.015, CONV_TOP - 0.07), STEEL, metal=0.6)
     L.box((CONV_L, 0.02, 0.04), (cx, cy - CONV_W / 2 + 0.01, CONV_TOP + 0.02), YELLOW, a=1.0)  # guide rails
     L.box((CONV_L, 0.02, 0.04), (cx, cy + CONV_W / 2 - 0.01, CONV_TOP + 0.02), YELLOW)
     for sx in (-1, 1):
-        L.cyl(0.04, CONV_W, (cx + sx * (CONV_L / 2 + 0.0), cy, CONV_TOP - 0.04), STEEL, rpy=(math.pi / 2, 0, 0))
         for sy in (-1, 1):
             L.box((0.06, 0.06, CONV_TOP - 0.14), (cx + sx * (CONV_L / 2 - 0.08), cy + sy * (CONV_W / 2 + 0.02),
                                                   (CONV_TOP - 0.14) / 2), STEEL, metal=0.5)
@@ -118,8 +126,9 @@ def conveyor():
     L.box((0.9, 0.03, 0.03), (cx, cy - CONV_W / 2 - 0.02, 0.25), STEEL)
     L.box((0.9, 0.03, 0.03), (cx, cy + CONV_W / 2 + 0.02, 0.25), STEEL)
     L.box((0.26, 0.20, 0.22), (cx + CONV_L / 2 - 0.15, cy + CONV_W / 2 + 0.17, 0.11 + 0.0), (0.2, 0.3, 0.5))  # drive motor box
-    L.box((0.30, 0.30, 0.003), (0.0, cy, CONV_TOP + 0.0015), YELLOW, collide=False, a=0.9)   # pick-zone marking (visual)
-    L.box((0.26, 0.26, 0.004), (0.0, cy, CONV_TOP + 0.003), DARK, collide=False)
+    for sx in (-1, 1):                                                     # pick-zone limits (x = +-0.25), on the side frames
+        for sy in (-1, 1):
+            L.box((0.012, 0.03, 0.004), (cx + sx * 0.25, cy + sy * (CONV_W / 2 + 0.015), CONV_TOP + 0.002), DARK, collide=False)
     return L.xml("link")
 
 
@@ -188,6 +197,27 @@ def fence():
                              (F["x1"] + ow / 2, (F["y0"] + F["y1"]) / 2, ow, F["y1"] - F["y0"])):
         L.box((sx, sy, 0.003), (cx, cy, 0.0015), YELLOW, collide=False)
     return L.xml("link")
+
+
+def belt_rollers():
+    """The moving belt: driven rollers with their tops at CONV_TOP. All joint controllers listen on the gz topic
+    /conveyor/cmd_vel (gz.msgs.Double, rad/s). They start at 0, so the belt is stopped until it is commanded."""
+    mass, length = 0.4, ROLLER_L
+    axial, across = 0.5 * mass * ROLLER_R ** 2, mass * (3 * ROLLER_R ** 2 + length ** 2) / 12
+    out = ['<link name="frame"><inertial><mass>20</mass><inertia><ixx>1</ixx><iyy>1</iyy><izz>1</izz></inertia></inertial></link>',
+           '<joint name="fix_to_world" type="fixed"><parent>world</parent><child>frame</child></joint>']
+    shape = f"<geometry><cylinder><radius>{f(ROLLER_R)}</radius><length>{f(length)}</length></cylinder></geometry>"
+    for i in range(N_ROLLERS):
+        x = CONV_X - (N_ROLLERS - 1) * ROLLER_PITCH / 2 + i * ROLLER_PITCH
+        out.append(f"""<link name="roller_{i:02d}"><pose>{pose((x, CONV_Y, CONV_TOP - ROLLER_R))}</pose>
+<inertial><mass>{mass}</mass><inertia><ixx>{across:.6g}</ixx><iyy>{axial:.6g}</iyy><izz>{across:.6g}</izz></inertia></inertial>
+<collision name="c"><pose>0 0 0 1.5708 0 0</pose>{shape}<surface><friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction></surface></collision>
+<visual name="v"><pose>0 0 0 1.5708 0 0</pose>{shape}<material><ambient>{col(DARK)}</ambient><diffuse>{col(DARK)}</diffuse></material></visual></link>
+<joint name="roller_{i:02d}_joint" type="revolute"><parent>frame</parent><child>roller_{i:02d}</child>
+<axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis></joint>
+<plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">
+<joint_name>roller_{i:02d}_joint</joint_name><topic>/conveyor/cmd_vel</topic><initial_velocity>0</initial_velocity></plugin>""")
+    return "\n".join(out)
 
 
 def camera_mount():
@@ -351,6 +381,7 @@ def scene_yaml():
 def world(shots_dir=None):
     ped = pedestal()
     conv = conveyor()
+    rollers = belt_rollers()
     sts = "\n".join(f'<model name="station_{l}_{lab}"><static>true</static>{station(l, lab, c, pos, sx)}</model>'
                     for (l, lab, c), pos, sx in zip(ZONES, ST_POS, ST_X))
     fen = fence()
@@ -386,6 +417,9 @@ def world(shots_dir=None):
 </link></model>
 <model name="robot_pedestal"><static>true</static>{ped}</model>
 <model name="input_conveyor"><static>true</static>{conv}</model>
+<model name="belt_rollers">
+{rollers}
+</model>
 {sts}
 <model name="safety_fence"><static>true</static>{fen}</model>
 <model name="camera_mount"><static>true</static><pose>0 0 0 0 0 0</pose>{cam}</model>

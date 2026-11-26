@@ -1,6 +1,6 @@
 # Warehouse package-sorting cell (Gazebo Harmonic, in `rb3_sim`) - SIMULATION ONLY
 
-The world itself has no MoveIt, classification or conveyor tracking. The RB3-1200E or RB3-1200E_U stands on a pedestal;
+The world itself has no MoveIt, classification or conveyor tracking. The input conveyor can be started and stopped (it starts stopped). The RB3-1200E or RB3-1200E_U stands on a pedestal;
 software suction is optional (`suction:=true`). These files were the `rb3_warehouse` package before it was merged into `rb3_sim`.
 
 ## Run
@@ -18,11 +18,34 @@ This launch is short for `ros2 launch rb3_sim sim.launch.py world:=warehouse`. R
 Camera topics: `/camera/color/image_raw`, `/camera/color/camera_info`, `/camera/aligned_depth_to_color/image_raw`,
 `/camera/depth/color/points_gz` (same names as `rb3_vision`; TF `link0 -> camera_link -> camera_color_optical_frame`).
 
+## Conveyor belt
+```bash
+ros2 service call /conveyor/set_running std_srvs/srv/SetBool "{data: true}"     # start (0.15 m/s toward +x)
+ros2 service call /conveyor/set_running std_srvs/srv/SetBool "{data: false}"    # stop
+```
+`scripts/conveyor_node.py` (started with this world) publishes the roller speed on the Gazebo topic `/conveyor/cmd_vel` and `/conveyor/running`; parameter `speed` (m/s, at most 0.5). Simulation only.
+
+- **The end is open:** packages that reach x = +0.70 m fall off. Nothing stops the belt automatically yet.
+- Each command-line `ros2 service call` takes a while, so timing the belt that way moves packages much farther than the intended time suggests.
+- MoveIt still sees the belt as one solid slab (`warehouse_scene.yaml`, unchanged). Package positions in that yaml are the **start** positions: after the belt has moved, `vacuum_mtc` needs the new positions (`overrides:=`). Give each height **2 mm above the resting height**; at exact contact MoveIt reports a collision with the belt (`conveyor_0 colliding`).
+- Roller length matters: with 0.49 m the rollers rubbed on the guide rails and the belt ran at 0.04 to 0.06 m/s.
+
+| Check (**TESTED**, Gazebo) | Result |
+|---|---|
+| `test_warehouse_belt`: belt stopped at start | packages move under 2 mm in 5 s |
+| small, medium and large, straight and turned 20 deg; 4 passing runs, 24 rides | 0.149 to 0.150 m/s; sideways at most 0.9 mm, height 0.7 mm, turn 1.1 deg |
+| stop and restart | creep at most 0.1 mm in 4 s; moves again after restart |
+| `vacuum_mtc pick_place_all`, belt never started (1 run) | 4 of 4 placed, 3 to 4 mm from the slots (x, y) |
+| same after the belt moved all packages 90 mm and stopped, true positions + 2 mm passed as overrides (1 run) | 3 of 3 attempted before the 4th were placed (within 1 mm); `pkg_s2` at x = 0.613 had no grasp plan |
+| plan-only reach check for that small package at y = 0.70 (fake hardware, 3 tries each) | plan found at x = 0.52 and 0.56, not at 0.59 or 0.613 |
+
+**Not tested:** other speeds, packages close together or touching while moving, the arm near a moving belt, `rb3_1200e_u` with the new belt.
+
 ## Layout (world frame: floor z = 0, robot base axis at the origin, +y toward the conveyor, +x to the right of the robot)
 | Item | Position / size | Source |
 |---|---|---|
 | Robot pedestal | 0.40 x 0.40 m, top z = 0.20 m, robot base (link0) on top | placeholder size |
-| Input conveyor | 1.4 (x) x 0.5 (y) m, belt top z = 0.75 m, centre (0, 0.70); static belt, guide rails, pick-zone marking | size from brief |
+| Input conveyor | 1.4 (x) x 0.5 (y) m, belt top z = 0.75 m, centre (0, 0.70); 28 driven rollers (r 0.02, pitch 0.05, length 0.45 m), **starts stopped**, guide rails (inner width 0.46 m), pick-zone limit marks on the side frames | size from brief |
 | Zone A small / B medium / C large / D reject | tables 0.50 x 0.50 m, top z = 0.40 m, bin rim 0.55 m, on an arc of radius 0.95 m around the robot at (-0.918,-0.246), (-0.545,-0.778), (0.545,-0.778), (0.918,-0.246); green, blue, yellow, red; letter signs on the fence at x = -0.87, -0.29, 0.29, 0.87 | zones from brief; arc chosen because tool-down placing into the first straight-row layout (A and D at 1.09 m) was out of reach (see [vacuum_mtc.md](vacuum_mtc.md)) |
 | Overhead RGB-D camera | gantry (posts at x = ±1.0, y = 1.25), camera at (0, 0.70, 1.95), looking straight down, 1.2 m above the belt; D435i spec of `rb3_vision` | height from brief |
 | Safety fence | x -1.6..1.6, y -1.25..1.55, 1.8 m high, translucent mesh panels with collision, gate opening on the +x side (y 0..1.2) | placeholder |

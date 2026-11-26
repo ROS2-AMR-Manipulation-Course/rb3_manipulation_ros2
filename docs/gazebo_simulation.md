@@ -57,6 +57,7 @@ Presets are in `src/rb3_sim/config/worlds.yaml`:
 - Any argument you pass (`tool`, `spawn_z`, `suction`, `suction_objects`, `camera`, ...) overrides the preset.
 - `world:=` also takes an SDF file name from `worlds/` or a full path. The Gazebo world name is read from the file. A file whose world name matches a preset gets that preset's defaults; any other file gets no extras.
 - Suction uses the real `spawn_z` as its height offset. The MoveIt scene in `config/warehouse_scene.yaml` is generated for 0.20 m and does not follow it.
+- The `warehouse` belt starts stopped; start and stop it with `/conveyor/set_running` ([warehouse_world.md](warehouse_world.md#conveyor-belt)). The `conveyor` world's belt runs by itself.
 - `conveyor.launch.py`, `drawing.launch.py` and `warehouse.launch.py` are short forms of `sim.launch.py world:=...`.
 - With `rb3_moveit_config sim_moveit.launch.py`, its own `tool` argument (default `two_finger`) overrides the preset: pass `tool:=` explicitly.
 - To add a world: put the SDF in `worlds/` and add a preset.

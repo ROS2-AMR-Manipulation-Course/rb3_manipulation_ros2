@@ -10,11 +10,11 @@ Goal: from the overhead depth camera, report each box's ID, size, position, angl
 | Step | Work | Pass target | State |
 |---|---|---|---|
 | V1 | Measure still boxes | size within 2 cm, position within 1 cm, angle within 5 deg | done in simulation (see Results) |
-| V2 | Moving warehouse belt | all three sizes move steadily; stop and start work | not started |
+| V2 | Moving warehouse belt | all three sizes move steadily; stop and start work | done in simulation ([warehouse_world.md](warehouse_world.md#conveyor-belt)); V1 tests pass on the rollers |
 | V3 | Tracking IDs and speed | one ID per box while visible; speed within 0.02 m/s | not started |
 | V4 | Stop in the pick zone, measure again | box stops fully inside; V1 accuracy in 10 runs in a row | not started |
 
-Later, separate tasks: pass the measured pose and size to `vacuum_mtc`; a package pool so new boxes can be picked with suction.
+Later, separate tasks: pass the measured pose and size to `vacuum_mtc` (add 2 mm clearance above the belt; only part of the belt is in tool-down reach, so check the pick zone); a package pool so new boxes can be picked with suction.
 
 ## Run (V1)
 ```bash

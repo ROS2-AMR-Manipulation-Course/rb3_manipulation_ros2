@@ -7,6 +7,7 @@
 #   suction_objects Gazebo models the suction may pick
 #   suction_config  yaml in config/ with object.<name>.size for those models
 #   conveyor        true: this world has the belt, so the carton spawner applies (spawn_packages, interval)
+#   belt            true: the world has a belt that starts stopped; its start/stop node runs (/conveyor/set_running)
 #   camera          pose [x, y, z, roll, pitch, yaw] of the fixed RGB-D camera in the world (must match the SDF)
 presets:
   empty:
@@ -29,4 +30,5 @@ presets:
     spawn_z: 0.20
     suction_objects: pkg_s1,pkg_m1,pkg_l1,pkg_s2
     suction_config: warehouse_scene.yaml
+    belt: true
     camera: [0.0, 0.70, 1.95, 0.0, 1.5707963267949, 1.5707963267949]
