@@ -1,4 +1,4 @@
-"""Warehouse cell in Gazebo (rb3_warehouse warehouse_vacuum.launch.py: robot on the pedestal, placeholder vacuum tool,
+"""Warehouse cell in Gazebo (rb3_sim warehouse.launch.py suction:=true: robot on the pedestal, placeholder vacuum tool,
 software suction) + MoveIt move_group for the same robot. SIMULATION ONLY. Does not move the robot.
   ros2 launch rb3_vacuum_mtc warehouse_moveit.launch.py [model_id:=rb3_1200e_u] [headless:=true] [rviz:=false]
 Then, in another terminal:  ros2 launch rb3_vacuum_mtc vacuum_mtc.launch.py task:=pick_place target_object:=pkg_l1 use_sim_time:=true
@@ -48,8 +48,9 @@ def launch_setup(context):
 def generate_launch_description():
     sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            PathJoinSubstitution([FindPackageShare("rb3_warehouse"), "launch", "warehouse_vacuum.launch.py"])),
-        launch_arguments={"model_id": LaunchConfiguration("model_id"), "headless": LaunchConfiguration("headless")}.items())
+            PathJoinSubstitution([FindPackageShare("rb3_sim"), "launch", "warehouse.launch.py"])),
+        launch_arguments={"model_id": LaunchConfiguration("model_id"), "headless": LaunchConfiguration("headless"),
+                          "suction": "true"}.items())
     return LaunchDescription([
         DeclareLaunchArgument("model_id", default_value="rb3_1200e", choices=["rb3_1200e", "rb3_1200e_u"]),
         DeclareLaunchArgument("headless", default_value="false", choices=["true", "false"]),

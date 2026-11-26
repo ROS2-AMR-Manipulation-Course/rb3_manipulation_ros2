@@ -3,9 +3,7 @@ project(rb3_vision)
 
 find_package(ament_cmake REQUIRED)
 
-install(PROGRAMS scripts/cloud_frame_fix.py DESTINATION lib/${PROJECT_NAME})
-
-install(DIRECTORY launch models config rviz
+install(DIRECTORY launch models rviz
   DESTINATION share/${PROJECT_NAME}
 )
 

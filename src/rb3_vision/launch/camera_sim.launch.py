@@ -32,10 +32,10 @@ def _setup(context):
                  arguments=["-file", model, "-name", "d435i", "-x", str(x), "-y", str(y), "-z", str(z),
                             "-R", str(roll), "-P", str(pitch), "-Y", str(yaw)])
     bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", name="camera_bridge", output="screen",
-                  parameters=[{"config_file": os.path.join(pkg, "config", "camera_bridge.yaml"),
+                  parameters=[{"config_file": os.path.join(get_package_share_directory("rb3_sim"), "config", "camera_bridge.yaml"),
                                "use_sim_time": True}])
 
-    cloud_fix = Node(package="rb3_vision", executable="cloud_frame_fix.py", output="screen",
+    cloud_fix = Node(package="rb3_sim", executable="cloud_frame_fix.py", output="screen",
                      parameters=[{"use_sim_time": True}])
 
     def tf(parent, child, xyz, rpy):

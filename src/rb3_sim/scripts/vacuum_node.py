@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """PLACEHOLDER vacuum suction for the placeholder vacuum tool (rb3_gripper tool:=vacuum). SIMULATION ONLY.
 
+Works for any world: the pickable boxes are `suction_objects`; their sizes (`object.<name>.size`) and the Gazebo/MoveIt
+height offset (`world_z_offset`, non-zero when the robot stands on a pedestal) come from a parameter yaml
+(config/pick_place_suction.yaml or config/warehouse_scene.yaml).
+
 Service  /vacuum/set_suction (std_srvs/SetBool):
   data=true  : if a known object has a face within `attach_distance` of the cup-face centre (vacuum_tcp) and that
                face looks at the cups (within `max_tilt_deg`), attach it (Gazebo DetachableJoint) and succeed.
                Otherwise fail with a message (suction stays off, nothing moves).
   data=false : release the attached object (detach); succeeds also when nothing is attached.
 Topics: /vacuum/suction (std_msgs/Bool) and /vacuum/attached (std_msgs/String, '' when nothing), latched.
-Objects are cubes (edge `object_size`) whose poses come from Gazebo (/world/<name>/pose/info, read with
+Objects are boxes whose poses come from Gazebo (/world/<name>/pose/info, read with
 gz-transport because ros_gz_bridge drops the entity names). Attach/detach are gz Empty messages for the
 DetachableJoint plugins in the sim URDF. The DetachableJoint plugin creates its joint at start-up (object attached to link6), so this node first
 detaches every object (repeatedly until Gazebo reports it detached) and only then accepts suction requests.
@@ -42,18 +46,25 @@ def rot(q):
 class VacuumNode(Node):
 
     def __init__(self):
-        super().__init__('vacuum_node')
-        self.declare_parameter('objects', ['cube_red', 'cube_blue', 'cube_yellow'])
-        self.declare_parameter('objects_csv', '')
-        self.declare_parameter('object_size', 0.05)
-        self.declare_parameter('attach_distance', 0.015)
-        self.declare_parameter('max_tilt_deg', 15.0)
-        self.declare_parameter('world_frame', 'world')
-        self.declare_parameter('tcp_frame', 'vacuum_tcp')
-        self.declare_parameter('pose_topic', '/world/rb3_pick_place/pose/info')
-        csv = self.get_parameter('objects_csv').value
-        self.objects = [o for o in csv.split(',') if o] if csv else list(self.get_parameter('objects').value)
-        self.size = float(self.get_parameter('object_size').value)
+        super().__init__('vacuum_node', allow_undeclared_parameters=True,
+                         automatically_declare_parameters_from_overrides=True)
+        def declare(name, default):  # parameters from the launch file / yaml are already declared
+            if not self.has_parameter(name):
+                self.declare_parameter(name, default)
+        declare('suction_objects', 'cube_red,cube_blue,cube_yellow')
+        declare('world_z_offset', 0.0)
+        declare('attach_distance', 0.015)
+        declare('max_tilt_deg', 15.0)
+        declare('world_frame', 'world')
+        declare('tcp_frame', 'vacuum_tcp')
+        declare('pose_topic', '/world/rb3_pick_place/pose/info')
+        self.objects = [o for o in self.get_parameter('suction_objects').value.split(',') if o]
+        self.size = {}
+        for o in self.objects:
+            if not self.has_parameter(f'object.{o}.size'):
+                raise RuntimeError(f'object.{o}.size missing: pass a suction_config yaml that lists it')
+            self.size[o] = [float(v) for v in self.get_parameter(f'object.{o}.size').value]
+        self.z_off = float(self.get_parameter('world_z_offset').value)
         self.dist = float(self.get_parameter('attach_distance').value)
         self.tilt = math.radians(float(self.get_parameter('max_tilt_deg').value))
         self.world = self.get_parameter('world_frame').value
@@ -121,7 +132,7 @@ class VacuumNode(Node):
             self.get_logger().warn(f'no TF {self.world}->{self.tcp}: {e}')
             return None
         t = tf.transform.translation
-        tcp = np.array([t.x, t.y, t.z])
+        tcp = np.array([t.x, t.y, t.z + self.z_off])  # MoveIt/robot frame -> Gazebo world
         axis = rot((tf.transform.rotation.x, tf.transform.rotation.y,
                     tf.transform.rotation.z, tf.transform.rotation.w))[:, 2]  # cup face looks along +z of vacuum_tcp
         best = None
@@ -133,7 +144,7 @@ class VacuumNode(Node):
                 for s in (1.0, -1.0):
                     n = s * r[:, k]  # outward face normal
                     tilt = math.acos(max(-1.0, min(1.0, float(np.dot(n, -axis)))))
-                    d = float(np.linalg.norm(tcp - (pos + n * self.size / 2.0)))
+                    d = float(np.linalg.norm(tcp - (pos + n * self.size[name][k] / 2.0)))
                     if best is None or (tilt <= self.tilt, -d) > (best[2] <= self.tilt, -best[1]):
                         best = (name, d, tilt)
         return best

@@ -16,7 +16,7 @@ ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel grippe
 | 6b | Tool selector: two-finger, vacuum, marker | 6b-1 and 6b-2 done (placeholder tools; vacuum suction in Gazebo tested, MTC not extended). 6b-3 marker strokes not started. [Report](docs/stages/06b-tool-selector.md) |
 | 6c | Mini production line (Gazebo conveyor world) | 6c-1 done: roller conveyor, cartons, bin; no picking yet. [Doc](docs/conveyor_world.md) |
 | 6d | Drawing world (table, board, A2 sheet) | done: world + marker tool in Gazebo; centre reach tested, full-sheet reach with collisions not reliable. [Doc](docs/drawing_world.md) |
-| 6e | Warehouse sorting cell (Gazebo world, both arms) | done: environment only, no picking. [README](src/rb3_warehouse/README.md) |
+| 6e | Warehouse sorting cell (Gazebo world, both arms) | done: now part of `rb3_sim`. [Doc](docs/warehouse_world.md) |
 | 6f | Vacuum pick-and-place with MTC in the warehouse | belt to zones A/B/C in Gazebo with both arms, placeholder suction; plan-only test on fake hardware. [README](src/rb3_vacuum_mtc/README.md) |
 | 7 | MoveIt Task Constructor | 7a-7e done (home, pick, place, pick-and-place, 3-cube sequence executed in Gazebo) |
 | 8 | Ethernet hardware integration | done, build and fake tests only; never run on a robot. [Report](docs/stages/08-hardware-integration.md) |
@@ -29,11 +29,10 @@ ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel grippe
 rb3_manipulation_ws/
 ├── src/rbpodo_ros2/          official Rainbow Robotics packages (own git repo, unmodified)
 ├── src/rb3_description/      URDF/xacro + meshes (rb3_1200e, rb3_1200e_u) + RViz display
-├── src/rb3_sim/              Gazebo Harmonic simulation (simulation only)
+├── src/rb3_sim/              Gazebo Harmonic simulation and worlds, incl. warehouse sorting cell (simulation only)
 ├── src/rb3_control/          controller configs (fake / hardware), fake launch, trajectory tests
 ├── src/rb3_gripper/          PLACEHOLDER parallel gripper (xacro, controller config)
 ├── src/rb3_moveit_config/    MoveIt 2 config (SRDF, limits, launch for fake and Gazebo)
-├── src/rb3_warehouse/        warehouse package-sorting world (conveyor, 4 zones, camera, fence)
 ├── src/rb3_vacuum_mtc/       MTC vacuum pick-and-place for the warehouse cell
 ├── src/rb3_mtc/              MoveIt Task Constructor tasks (home, pick; plan-only so far)
 ├── docs/              project documentation
@@ -74,6 +73,7 @@ See [docs/robot_description.md](docs/robot_description.md) for validation comman
 - [Stage 7 report](docs/stages/07-mtc.md)
 - [Conveyor world (mini production line)](docs/conveyor_world.md)
 - [Drawing world (A2 sheet)](docs/drawing_world.md)
+- [Warehouse sorting world](docs/warehouse_world.md)
 - [Stage 6b-1 report (tool selector)](docs/stages/06b-tool-selector.md)
 - [Hardware bring-up](docs/hardware_bringup.md)
 - [Stage 8 report](docs/stages/08-hardware-integration.md)

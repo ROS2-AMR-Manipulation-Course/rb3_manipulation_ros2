@@ -34,7 +34,7 @@ def launch_setup(context):
         arguments=["--ros-args", "--log-level", LaunchConfiguration("log_level")],
         parameters=[
             mc.to_dict(),
-            PathJoinSubstitution([FindPackageShare("rb3_warehouse"), "config", "warehouse_scene.yaml"]),
+            PathJoinSubstitution([FindPackageShare("rb3_sim"), "config", "warehouse_scene.yaml"]),
             PathJoinSubstitution([FindPackageShare("rb3_vacuum_mtc"), "config", "vacuum_task.yaml"]),
             LaunchConfiguration("overrides"),
             {"use_sim_time": boolean("use_sim_time"), "task": LaunchConfiguration("task"),

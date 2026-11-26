@@ -3,7 +3,7 @@
 <package format="3">
   <name>rb3_vacuum_mtc</name>
   <version>0.1.0</version>
-  <description>MoveIt Task Constructor pick-and-place with the PLACEHOLDER 4-cup vacuum tool in the rb3_warehouse cell. Simulation / fake hardware only.</description>
+  <description>MoveIt Task Constructor pick-and-place with the PLACEHOLDER 4-cup vacuum tool in the warehouse cell of rb3_sim. Simulation / fake hardware only.</description>
   <maintainer email="yinchheanyun21@gmail.com">yunboyloy</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
@@ -14,7 +14,7 @@
   <depend>geometry_msgs</depend>
   <depend>std_srvs</depend>
   <exec_depend>rb3_moveit_config</exec_depend>
-  <exec_depend>rb3_warehouse</exec_depend>
+  <exec_depend>rb3_sim</exec_depend>
   <exec_depend>moveit_task_constructor_capabilities</exec_depend>
   <test_depend>launch_testing_ament_cmake</test_depend>
   <test_depend>launch_testing_ros</test_depend>

@@ -1,4 +1,4 @@
-// Vacuum pick-and-place in the rb3_warehouse cell. SIMULATION / FAKE HARDWARE ONLY (never the real robot).
+// Vacuum pick-and-place in the rb3_sim warehouse cell. SIMULATION / FAKE HARDWARE ONLY (never the real robot).
 // Needs move_group (rb3_vacuum_mtc warehouse_moveit.launch.py or rb3_moveit_config demo.launch.py tool:=vacuum).
 // Exit code: 0 ok, 2 no solution, 3 configuration error, 4 execution failed, 5 suction failed.
 // task: pick_place (target_object -> its zone, or `zone` A|B|C|D) | pick_place_all (graspable packages in order).

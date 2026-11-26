@@ -10,6 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>rbpodo_description</exec_depend>
+  <exec_depend>rb3_description</exec_depend>
   <exec_depend>rb3_gripper</exec_depend>
   <exec_depend>gripper_controllers</exec_depend>
   <exec_depend>gz_ros2_control</exec_depend>
@@ -21,7 +22,9 @@
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>std_msgs</exec_depend>

@@ -1,6 +1,6 @@
 #pragma once
 // Parameters of the vacuum pick-and-place tasks: config/vacuum_task.yaml plus the generated warehouse scene
-// (rb3_warehouse/config/warehouse_scene.yaml). Positions are in the MoveIt `world` frame (link0 at the origin).
+// (rb3_sim/config/warehouse_scene.yaml). Positions are in the MoveIt `world` frame (link0 at the origin).
 #include <array>
 #include <map>
 #include <string>

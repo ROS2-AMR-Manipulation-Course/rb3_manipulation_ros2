@@ -1,5 +1,5 @@
 # Vacuum pick-and-place parameters (PLACEHOLDER 4-cup tool, simulation only). Scene data comes from
-# rb3_warehouse/config/warehouse_scene.yaml (generated). All distances in m, frame = MoveIt `world` (link0 at the origin).
+# rb3_sim/config/warehouse_scene.yaml (generated). All distances in m, frame = MoveIt `world` (link0 at the origin).
 "/**":
   ros__parameters:
     arm_group: arm

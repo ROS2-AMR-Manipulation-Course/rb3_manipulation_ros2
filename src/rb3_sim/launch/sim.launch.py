@@ -43,6 +43,7 @@ def generate_launch_description():
     # the suction node needs cubes to know; an empty list (conveyor world) leaves it off
     vacuum_on = PythonExpression(["'", tool, "' == 'vacuum' and '", suction_objects, "' != 'none'"])
     world_name = LaunchConfiguration("world_name")
+    suction_config = LaunchConfiguration("suction_config")
 
     sim_share = get_package_share_directory("rb3_sim")
     worlds_dir = os.path.join(sim_share, "worlds")
@@ -116,7 +117,8 @@ def generate_launch_description():
         package="rb3_sim",
         executable="vacuum_node.py",
         output="screen",
-        parameters=[{"use_sim_time": True, "objects_csv": suction_objects, "pose_topic": pose_topic}],
+        parameters=[suction_config,
+                    {"use_sim_time": True, "suction_objects": suction_objects, "pose_topic": pose_topic}],
         condition=IfCondition(vacuum_on),
     )
     spawn = Node(
@@ -159,6 +161,9 @@ def generate_launch_description():
             DeclareLaunchArgument("suction_objects", default_value="cube_red,cube_blue,cube_yellow",
                                   description="Comma-separated object models the vacuum placeholder may pick; "
                                               "none = no suction node."),
+            DeclareLaunchArgument("suction_config",
+                                  default_value=os.path.join(sim_share, "config", "pick_place_suction.yaml"),
+                                  description="Parameter yaml with object.<name>.size (and world_z_offset) for suction_objects."),
             DeclareLaunchArgument("world_name", default_value="rb3_pick_place",
                                   description="Name of the world inside the SDF (used for the suction pose topic)."),
             SetEnvironmentVariable("GZ_SIM_RESOURCE_PATH", resource_path),

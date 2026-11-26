@@ -10,7 +10,7 @@
   <xacro:arg name="controllers_file" default=""/>
   <!-- PLACEHOLDER tool (rb3_gripper: tool:=two_finger|vacuum|marker; with_gripper:=true means two_finger). -->
   <xacro:arg name="with_gripper" default="false"/>
-  <!-- vacuum tool only: "none" = no suction plugins (e.g. conveyor world without the pick-and-place cubes) -->
+  <!-- vacuum tool only: comma separated Gazebo models the suction may pick; "none" = no suction plugins -->
   <xacro:arg name="suction_objects" default="cube_red,cube_blue,cube_yellow"/>
   <xacro:arg name="gripper_controllers_file" default=""/>
   <!-- SIMULATION-ONLY effort override (N*m). Upstream joint.yaml has effort=10 for every joint, which
@@ -113,25 +113,29 @@
     </plugin>
   </gazebo>
 
-  <!-- PLACEHOLDER suction (Stage 6b-2, simulation only): one Gazebo DetachableJoint per pick-and-place cube.
+  <!-- PLACEHOLDER suction (simulation only): one Gazebo DetachableJoint per model named in suction_objects.
        Fixed joints are lumped, so the whole arm+tool end is link "link6" in the SDF. The joint is created
-       between link6 and the cube only when /vacuum/attach/<cube> is published (see scripts/vacuum_node.py). -->
-  <xacro:macro name="suction_object" params="cube">
+       between link6 and the object only when /vacuum/attach/<name> is published (see scripts/vacuum_node.py). -->
+  <xacro:macro name="suction_object" params="obj">
     <gazebo>
       <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
         <parent_link>link6</parent_link>
-        <child_model>${cube}</child_model>
+        <child_model>${obj}</child_model>
         <child_link>link</child_link>
-        <attach_topic>/vacuum/attach/${cube}</attach_topic>
-        <detach_topic>/vacuum/detach/${cube}</detach_topic>
-        <output_topic>/vacuum/joint_state/${cube}</output_topic>
+        <attach_topic>/vacuum/attach/${obj}</attach_topic>
+        <detach_topic>/vacuum/detach/${obj}</detach_topic>
+        <output_topic>/vacuum/joint_state/${obj}</output_topic>
       </plugin>
     </gazebo>
   </xacro:macro>
+  <xacro:macro name="suction_object_list" params="names">
+    <xacro:if value="${len(names) > 0}">
+      <xacro:suction_object obj="${names[0]}"/>
+      <xacro:suction_object_list names="${names[1:]}"/>
+    </xacro:if>
+  </xacro:macro>
   <xacro:if value="${eff_tool == 'vacuum' and '$(arg suction_objects)' != 'none'}">
-    <xacro:suction_object cube="cube_red"/>
-    <xacro:suction_object cube="cube_blue"/>
-    <xacro:suction_object cube="cube_yellow"/>
+    <xacro:suction_object_list names="${[o.strip() for o in '$(arg suction_objects)'.split(',') if o.strip()]}"/>
   </xacro:if>
 
 </robot>

@@ -1,0 +1,12 @@
+# Boxes the PLACEHOLDER suction may pick in rb3_pick_place.sdf (read by scripts/vacuum_node.py). SIMULATION ONLY.
+# Sizes must match the world file.
+"/**":
+  ros__parameters:
+    world_z_offset: 0.0   # Gazebo z = MoveIt z + this (robot spawned on the floor)
+    object:
+      cube_red:
+        size: [0.05, 0.05, 0.05]
+      cube_blue:
+        size: [0.05, 0.05, 0.05]
+      cube_yellow:
+        size: [0.05, 0.05, 0.05]
