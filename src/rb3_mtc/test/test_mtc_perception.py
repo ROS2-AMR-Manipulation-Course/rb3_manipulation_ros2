@@ -18,6 +18,9 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 WORLD = "rb3_pick_place"
 # red cube moved from its nominal (0.45, -0.20) by 3 cm in x and 5 cm in y; true yaw 0
 TRUE = (0.42, -0.15)
+# Start the MTC node only after this sim time: it is past the 20 s perception timeout, so a timer that starts before the
+# first /clock message (node time 0) expires as soon as the clock arrives.
+LATE_START = 25.0
 OVERRIDE = "mtc:\n  ros__parameters:\n    execute: false\n    keep_alive: false\n"
 
 
@@ -56,12 +59,25 @@ class TestMtcPerception(unittest.TestCase):
         cls.node.destroy_node()
         rclpy.shutdown()
 
+    def wait_sim_time(self, seconds):
+        from rclpy.qos import qos_profile_sensor_data
+        from rosgraph_msgs.msg import Clock
+        now = [0.0]
+        sub = self.node.create_subscription(
+            Clock, "/clock", lambda m: now.__setitem__(0, m.clock.sec + m.clock.nanosec * 1e-9), qos_profile_sensor_data)
+        end = time.time() + 180
+        while now[0] <= seconds and time.time() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.5)
+        self.node.destroy_subscription(sub)
+        self.assertGreater(now[0], seconds, "simulation clock did not advance")
+
     def test_displaced_cube_is_measured_and_planned(self):
         req = (f'name: "cube_red" position {{x: {TRUE[0]} y: {TRUE[1]} z: 0.4255}} orientation {{w: 1}}')
         subprocess.run(["gz", "service", "-s", f"/world/{WORLD}/set_pose", "--reqtype", "gz.msgs.Pose",
                         "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", req],
                        check=True, capture_output=True, timeout=30)
         time.sleep(3.0)
+        self.wait_sim_time(LATE_START)
         out = subprocess.run(
             ["ros2", "launch", "rb3_mtc", "mtc.launch.py", "task:=pick", "target_object:=red_cube",
              "use_sim_time:=true", "perception:=true", f"overrides:={self.override}"],

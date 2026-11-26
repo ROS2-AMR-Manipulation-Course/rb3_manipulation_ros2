@@ -73,7 +73,7 @@ mtc:
     # (rb3_aruco publishes TF frames aruco_<id>). `perception.enabled` is set by the launch file, not here.
     perception:
       marker_frame_prefix: aruco_
-      timeout: 20.0         # s to wait for every marker
+      timeout: 20.0         # s (node clock) to wait for every marker; also the real-time limit for the first /clock
       samples: 15           # detections averaged per marker
       max_age: 1.0          # s; older marker frames count as lost
       max_deviation: 0.20   # m; a marker farther than this from the nominal object position is rejected (outlier gate; positions come from the camera)

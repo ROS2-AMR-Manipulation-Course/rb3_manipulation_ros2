@@ -55,6 +55,18 @@ void updateObjectsFromMarkers(const rclcpp::Node::SharedPtr& node, Config& cfg, 
   if (ids.empty())
     return;
 
+  // With use_sim_time the node clock reads 0 until the first /clock message and then jumps to the sim time. Wait for a
+  // valid clock before the timeout below starts, and before the TF buffer exists (a clock jump clears it). The wait is
+  // limited in real time, so a missing /clock cannot block forever.
+  const auto clock_deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(pc.timeout);
+  while (rclcpp::ok() && node->now().nanoseconds() == 0)
+  {
+    if (std::chrono::steady_clock::now() > clock_deadline)
+      throw std::runtime_error("perception: no valid clock within " + std::to_string(pc.timeout) +
+                               " s (use_sim_time is set but nothing publishes /clock?)");
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+
   tf2_ros::Buffer buffer(node->get_clock());
   tf2_ros::TransformListener listener(buffer, node, false);
 
