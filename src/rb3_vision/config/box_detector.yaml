@@ -21,3 +21,10 @@ box_detector:
       large: [0.35, 0.25, 0.25]
     class_tolerance: 0.025    # every side within this, else "unknown"
     max_rate: 10.0            # Hz, by image time stamp
+    tracker:                  # times are camera image time stamps
+      match_distance: 0.08    # m from the predicted or last position
+      size_tolerance: 0.04    # m per side
+      max_missed: 1.0         # s without a detection before the ID is dropped
+      speed_window: 1.0       # s of positions used for the velocity (longer: smoother but slower to react)
+      min_speed_span: 0.5     # s of history before velocity_valid
+      min_samples: 4
