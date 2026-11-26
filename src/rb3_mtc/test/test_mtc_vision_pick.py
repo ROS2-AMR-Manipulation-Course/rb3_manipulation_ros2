@@ -20,7 +20,7 @@ import math
 WORLD = "rb3_pick_place"
 # model: (x, y, yaw_deg), each 3-12 cm from the nominal spot
 LAYOUT = {"cube_red": (0.42, -0.15, 10.0), "cube_blue": (0.48, 0.03, 20.0), "cube_yellow": (0.40, 0.22, -15.0)}
-OVERRIDE = "mtc:\n  ros__parameters:\n    keep_alive: false\n"
+OVERRIDE = "mtc:\n  ros__parameters:\n    execute: true\n    keep_alive: false\n"
 
 
 @pytest.mark.launch_test

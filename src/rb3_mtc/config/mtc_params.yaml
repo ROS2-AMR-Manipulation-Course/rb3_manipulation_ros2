@@ -19,8 +19,8 @@ mtc:
     max_solutions: 10
     timeout: 30.0
     introspection: true
-    execute: true          # true: execute the best solution through move_group (Gazebo or fake hardware only)
-    keep_alive: true
+    execute: false         # false: plan only. true: execute the best solution through move_group (Gazebo or fake hardware only)
+    keep_alive: false
     remove_scene_on_exit: true
     
     grasp:

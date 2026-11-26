@@ -1,6 +1,6 @@
 """Gazebo + MoveIt (rb3_moveit_config sim_moveit, pick-place world) + simulated D435i + ArUco detector. SIMULATION ONLY.
 
-Then run the pick with measured poses in another terminal:
+Then plan the pick with measured poses in another terminal (plan only; to execute, see docs/mtc.md):
   ros2 launch rb3_mtc mtc.launch.py task:=pick_place target_object:=red_cube use_sim_time:=true perception:=true
 """
 import os

@@ -1,6 +1,6 @@
 """Gripper MTC node for the RB3. Needs a running move_group (rb3_moveit_config demo or sim_moveit).
-WARNING: with the shipped mtc_params.yaml it plans AND EXECUTES (execute: true). Simulation / fake hardware only;
-for plan-only pass overrides:=<yaml with execute: false> (docs/mtc.md).
+Plan-only by default. To execute (simulation / fake hardware only) pass overrides:=<yaml with execute: true>
+(docs/mtc.md).
 Examples:
   ros2 launch rb3_mtc mtc.launch.py task:=pick target_object:=red_cube
   ros2 launch rb3_mtc mtc.launch.py task:=home

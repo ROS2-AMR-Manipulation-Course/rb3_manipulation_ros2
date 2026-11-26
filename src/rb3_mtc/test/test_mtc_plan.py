@@ -65,6 +65,7 @@ class TestMtcPlan(unittest.TestCase):
     def test_01_home_task(self):
         n, text = run_mtc("home")
         print(f"home task solutions: {n}")
+        self.assertNotIn("EXECUTION", text, "the shipped settings must be plan-only")  # run without any override
         self.assertIsNotNone(n, text[-1500:])
         self.assertGreater(n, 0, text[-1500:])
 
