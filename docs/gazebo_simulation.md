@@ -31,13 +31,13 @@ src/rb3_sim/
 ```bash
 source /opt/ros/jazzy/setup.bash          # clean shell: no other workspaces
 cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-select rbpodo_description rb3_sim && source install/setup.bash
+colcon build --packages-up-to rb3_sim && source install/setup.bash
 ros2 launch rb3_sim sim.launch.py                    # Gazebo GUI, empty world
 ros2 launch rb3_sim sim.launch.py headless:=true     # gz server only, no window
 ```
 Expected: `ros2 control list_controllers` shows `joint_state_broadcaster` and `joint_trajectory_controller` active; `/joint_states` lists six joints near 0; `ros2 run tf2_ros tf2_echo link0 tcp` gives `[0.000, -0.207, 1.369]`.
 
-Test: `colcon test --packages-select rb3_sim --event-handlers console_direct+` (about 1 minute).
+Test: `colcon test --packages-select rb3_sim --event-handlers console_direct+` (about 2 minutes).
 
 ## Choosing a world
 ```bash

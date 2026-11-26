@@ -9,7 +9,7 @@ ros2 launch rb3_moveit_config demo.launch.py kinematics:=kdl        # default
 ros2 launch rb3_moveit_config demo.launch.py kinematics:=pick_ik    # alternative (ros-jazzy-pick-ik installed by you)
 # IK benchmark against a running move_group:
 ros2 run rb3_moveit_config benchmark_ik.py --samples 300 --label kdl
-colcon test --packages-select rb3_moveit_config --event-handlers console_direct+   # ~4 minutes, all 7 launch tests
+colcon test --packages-select rb3_moveit_config --event-handlers console_direct+   # about 8 minutes, all launch tests of the package
 ```
 
 ## IK solver comparison (300 poses, seed 1, **TESTED**)

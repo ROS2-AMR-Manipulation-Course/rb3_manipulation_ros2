@@ -44,7 +44,7 @@ Joints: `base, shoulder, elbow, wrist1, wrist2, wrist3`. Tolerances (all targets
 ```bash
 source /opt/ros/jazzy/setup.bash          # clean shell, no other workspaces
 cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-select rbpodo_description rb3_description rb3_sim rb3_control
+colcon build --packages-up-to rb3_control
 source install/setup.bash
 ros2 launch rb3_control fake.launch.py                # add rviz:=true for RViz
 ros2 control list_controllers                         # expect: both active

@@ -34,6 +34,9 @@ rb3_manipulation_ws/
 ├── src/rb3_gripper/          PLACEHOLDER parallel gripper (xacro, controller config)
 ├── src/rb3_moveit_config/    MoveIt 2 config (SRDF, limits, launch for fake and Gazebo)
 ├── src/rb3_mtc/              MoveIt Task Constructor tasks: gripper pick-and-place and vacuum pick-and-place
+├── src/rb3_vision/           simulated overhead camera launch and test (simulation only)
+├── src/rb3_aruco/            ArUco marker detector for camera-based picking in simulation
+├── src/rb3_hardware/         hardware interface with safety changes; needs the rbpodo SDK, never run on a robot
 ├── docs/              project documentation
 └── .claude/skills/    rb3-manipulation-engineer skill
 ```
@@ -51,7 +54,7 @@ Display the robot:
 colcon build --packages-select rb3_description && source install/setup.bash
 ros2 launch rb3_description display.launch.py
 ```
-Simulate (headless): `colcon build --packages-select rb3_sim && source install/setup.bash && ros2 launch rb3_sim sim.launch.py`
+Simulate (headless): `colcon build --packages-up-to rb3_sim && source install/setup.bash && ros2 launch rb3_sim sim.launch.py`
 
 Choose a test world with `world:=empty|pick_place|conveyor|drawing|warehouse` ([details](docs/gazebo_simulation.md#choosing-a-world)).
 

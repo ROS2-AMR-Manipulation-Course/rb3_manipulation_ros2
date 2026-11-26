@@ -1,6 +1,6 @@
 # MoveIt Task Constructor (`rb3_mtc`), sub-stages 7a to 7e
 
-Plan-only by default (`execute: false`); `execute: true` runs the best solution in Gazebo / fake hardware. Fake hardware and Gazebo; **no real robot**. The gripper is the PLACEHOLDER one ([gripper.md](gripper.md)); cube and table poses are placeholders that match `rb3_sim/worlds/rb3_pick_place.sdf`. Status: **TESTED** = run on 2026-11-06, output seen; **UNVERIFIED** = not checked. Sub-stages 7a to 7e are done. Stage 8 (hardware) is not started.
+**Warning: with the shipped settings the gripper program plans and then EXECUTES.** `config/mtc_params.yaml` has `execute: true` and `keep_alive: true`, so every `mtc.launch.py` command moves whatever robot the running `move_group` controls, and the node stays running afterwards. Use it only with fake hardware or Gazebo; **never with a real robot**. To plan only, pass an overrides file (see Run). The vacuum program ([vacuum_mtc.md](vacuum_mtc.md)) is plan-only by default. The gripper is the PLACEHOLDER one ([gripper.md](gripper.md)); cube and table poses are placeholders that match `rb3_sim/worlds/rb3_pick_place.sdf`. Status: **TESTED** = run on 2026-11-06, output seen; **UNVERIFIED** = not checked. Sub-stages 7a to 7e are done. Stage 8 (hardware) is not started.
 
 Installed: MTC 0.1.8 (`core`, `msgs`, `visualization`, `capabilities`, `demo`), installed by you. Stage and property names were taken from the installed headers in `/opt/ros/jazzy/include/moveit/task_constructor` and from the demo `pickplace.py`.
 
@@ -10,15 +10,18 @@ source /opt/ros/jazzy/setup.bash && cd ~/work_ros2/rb3_manipulation_ws && source
 # terminal 1: a MoveIt stack (fake hardware, or Gazebo)
 ros2 launch rb3_moveit_config demo.launch.py
 #   or: ros2 launch rb3_moveit_config sim_moveit.launch.py world:=rb3_pick_place.sdf      (then add use_sim_time:=true below)
-# terminal 2: plan a task (adds the table and cubes to the planning scene, plans, prints the result, exits)
-ros2 launch rb3_mtc mtc.launch.py task:=pick target_object:=red_cube
-ros2 launch rb3_mtc mtc.launch.py task:=home
-ros2 launch rb3_mtc mtc.launch.py task:=pick_place target_object:=red_cube     # pick + place into the storage box (plan only)
-ros2 launch rb3_mtc mtc.launch.py task:=pick_place_all                           # red, blue, yellow in sequence (7e)
-# execute in Gazebo (simulation only): add use_sim_time:=true overrides:=/path/exec.yaml with  mtc: {ros__parameters: {execute: true, velocity_scale: 0.3, acceleration_scale: 0.3}}
-colcon test --packages-select rb3_mtc      # ~50 s, starts its own fake-hardware stack
+# terminal 2: PLAN ONLY (adds the table and cubes to the planning scene, plans, prints the result, exits)
+printf 'mtc:\n  ros__parameters:\n    execute: false\n    keep_alive: false\n' > /tmp/plan_only.yaml
+ros2 launch rb3_mtc mtc.launch.py task:=pick target_object:=red_cube overrides:=/tmp/plan_only.yaml
+ros2 launch rb3_mtc mtc.launch.py task:=home overrides:=/tmp/plan_only.yaml
+ros2 launch rb3_mtc mtc.launch.py task:=pick_place target_object:=red_cube overrides:=/tmp/plan_only.yaml   # pick + place into the storage box
+ros2 launch rb3_mtc mtc.launch.py task:=pick_place_all overrides:=/tmp/plan_only.yaml                        # red, blue, yellow in sequence (7e)
+# execute (the shipped default; simulation / fake hardware only): leave out overrides:=; in Gazebo add use_sim_time:=true
+colcon test --packages-select rb3_mtc      # about 11 minutes; read the note below first
 ```
-The node prints `RESULT task=... solutions=N error_code=...`, `BEST_COST`, and, when nothing is found, `FAILURE_EXPLANATION`. Exit code 0 = ok (for `pick_place_all`: all objects placed), 2 = no solution, 3 = configuration error, 4 = execution failed (prints `EXECUTION error_code=`; 1 = success). Parameters in `config/mtc_params.yaml` can be overridden with `overrides:=/path/file.yaml` (a yaml with `mtc: ros__parameters: ...`). To look at the solutions in RViz, add the "Motion Planning Tasks" panel and start the node with `keep_alive` set to true in an overrides file (**UNVERIFIED**: RViz was never opened).
+The node prints `RESULT task=... solutions=N error_code=...`, `BEST_COST`, and, when nothing is found, `FAILURE_EXPLANATION`. Exit code 0 = ok (for `pick_place_all`: all objects placed), 2 = no solution, 3 = configuration error, 4 = execution failed (prints `EXECUTION error_code=`; 1 = success). Parameters in `config/mtc_params.yaml` can be overridden with `overrides:=/path/file.yaml` (a yaml with `mtc: ros__parameters: ...`). To look at the solutions in RViz, add the "Motion Planning Tasks" panel and start the node with `keep_alive: true` (the shipped default) (**UNVERIFIED**: RViz was never opened).
+
+**Tests and the shipped settings:** the test runs recorded since the package merge used a temporary copy of the installed `mtc_params.yaml` with `keep_alive: false`, and `execute: false` for all tests except `test_mtc_vision_pick` (`execute: true`). With `keep_alive: true` a test that does not override it waits for the node to exit.
 
 ## Package
 ```
@@ -84,7 +87,7 @@ Earlier batches before the fixes below: 1/10, 9/10, 9/10, 8/10 (kept here becaus
 The placeholder gripper base is 6 x 12 cm, so a cube at x 0.63 or 0.77 leaves it exactly touching a wall (0 mm). The slots now keep 1 cm to each wall and 1 cm between cubes. A different gripper needs different slots.
 
 ## Findings from 7e
-12. **Default changed to `execute: false`.** The yaml default had been true, so a plain `mtc.launch.py` would have moved the robot. Execution now needs `execute: true` in an overrides file.
+12. **`execute` default (history):** at stage 7e the yaml default was changed to `false`, because a plain `mtc.launch.py` would otherwise move the robot. **The current yaml has `execute: true` again** (see the warning at the top).
 13. Placed cubes must stay in the planning scene at their slot; resetting them (the single-object start-up behaviour) would make later plans collide with, or ignore, a cube that is really there.
 14. `place.slot.<object>` overrides `place.position`; tests that override the place target must override the slot.
 

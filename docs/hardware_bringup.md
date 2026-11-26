@@ -1,6 +1,6 @@
 # RB3-1200 hardware bring-up (rb3_hardware)
 
-**Status: written, NOT run on any robot. SDK and `rbpodo_hardware` now build (Stage 8b, TESTED: build only) with driver safety patches (`src/rb3_hardware/patches/rbpodo_hardware_safety.patch`).**
+**Status: written, NOT run on any robot. SDK and `rbpodo_hardware` now build (Stage 8b, TESTED: build only) with driver safety changes, which are part of the `rb3_hardware` source (`src/rb3_hardware/src/`; details in the [Stage 8 report](stages/08-hardware-integration.md)).**
 Claude never runs the hardware commands below. You run them, e-stop in reach.
 
 ## Package

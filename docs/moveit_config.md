@@ -6,12 +6,12 @@ MoveIt 2.12.4 (Jazzy). Fake hardware and Gazebo only; **no real-robot launch exi
 ```bash
 source /opt/ros/jazzy/setup.bash          # clean shell, no other workspaces
 cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-select rbpodo_description rb3_description rb3_control rb3_sim rb3_moveit_config
+colcon build --packages-up-to rb3_moveit_config
 source install/setup.bash
 ros2 launch rb3_moveit_config demo.launch.py                       # fake hardware + move_group + RViz
 ros2 launch rb3_moveit_config sim_moveit.launch.py                 # Gazebo (GUI) + move_group + RViz
 ros2 launch rb3_moveit_config sim_moveit.launch.py headless:=true rviz:=false world:=rb3_pick_place.sdf
-colcon test --packages-select rb3_moveit_config --event-handlers console_direct+   # ~1.5 minutes
+colcon test --packages-select rb3_moveit_config --event-handlers console_direct+   # about 8 minutes
 ```
 In RViz (MotionPlanning panel, group `arm`): drag the interactive marker or pick a goal state, then Plan / Plan & Execute. Default scaling is 0.1.
 
@@ -102,3 +102,7 @@ All **TESTED**. No orphan processes after the runs. Upstream `rbpodo_ros2` is un
 
 ## Shared MoveIt setup
 The MoveIt parameters are assembled in one place: `rb3_moveit_config/rb3_moveit_config/moveit_config.py`, function `rb3_moveit_configs(tool, model_id, kinematics, publish_semantic)`. `move_group.launch.py`, `rb3_mtc mtc.launch.py` and `rb3_mtc vacuum_mtc.launch.py` all use it. To change a pipeline, limit file, SRDF or controller list, edit that function, not the launch files.
+
+## Known intermittent test failures (open, cause unknown)
+- `test_tool_two_finger_fake`: `ros2_control_node` aborts at start-up with `failed to send response`. 4 of 41 runs both before and after the shared-setup change.
+- `test_planning_fake` (`test_e01_execution_vs_scaling`): has failed with `CONTROL_FAILED` in some runs, on old and new code.

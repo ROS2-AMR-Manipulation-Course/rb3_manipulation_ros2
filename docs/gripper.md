@@ -30,7 +30,7 @@ Files: `rb3_gripper/urdf/{tool_select,vacuum_tool,marker_tool}.xacro`; MoveIt: `
 ## Run
 ```bash
 source /opt/ros/jazzy/setup.bash && cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-select rb3_gripper rb3_control rb3_sim rb3_moveit_config && source install/setup.bash
+colcon build --packages-up-to rb3_moveit_config && source install/setup.bash
 ros2 launch rb3_moveit_config demo.launch.py                      # fake hardware + gripper + MoveIt
 ros2 launch rb3_moveit_config sim_moveit.launch.py                # Gazebo + gripper + MoveIt
 ros2 launch rb3_sim sim.launch.py with_gripper:=true              # Gazebo only
