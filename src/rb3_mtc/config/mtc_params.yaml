@@ -1,0 +1,98 @@
+# MTC task parameters (RB3 + PLACEHOLDER gripper, simulation only).
+# Object and table poses MUST match the Gazebo world (rb3_sim/worlds/rb3_pick_place.sdf); all are placeholders.
+mtc:
+  ros__parameters:
+    # `task` (home | pick) and `target_object` come from the launch arguments (mtc.launch.py), not from this file.
+    arm_group: arm
+    eef: hand
+    gripper_group: gripper
+    ik_frame: gripper_tcp
+    world_frame: world
+    open_pose: open
+    closed_pose: closed
+    home_pose: home
+    pipeline: ompl
+    planner_id: RRTConnectkConfigDefault
+    velocity_scale: 0.3
+    acceleration_scale: 0.3
+    cartesian_step: 0.005
+    max_solutions: 10
+    timeout: 30.0
+    introspection: true
+    execute: true          # true: execute the best solution through move_group (Gazebo or fake hardware only)
+    keep_alive: true
+    remove_scene_on_exit: true
+    
+    grasp:
+      angle_delta: 1.5707963   # 90 deg: the cube is symmetric
+      z_offset: 0.01           # m along the tool axis; lifts the finger tips 1 cm off the table (placeholder gripper geometry)
+      approach_min: 0.05
+      approach_max: 0.12
+      lift_min: 0.05
+      lift_max: 0.12
+      max_ik_solutions: 8
+
+    place:
+      position: [0.70, 0.0, 0.4365]  # cube centre in the storage box: floor top 0.41 + half cube 0.025 + 1.5 mm margin (exact contact flickers as a collision)
+      down_min: 0.02
+      down_max: 0.08
+      retreat_min: 0.05
+      retreat_max: 0.12
+      return_home: true
+      # Per-object slots for task:=pick_place_all (cube centres, placeholder): a row along x in the box, 6 cm pitch (gripper base is 6x12 cm: 1 cm clearance to each wall),
+      # same z margin as `position`. Objects without a slot use `position`.
+      slot:
+        red_cube: [0.64, 0.0, 0.4365]
+        blue_cube: [0.70, 0.0, 0.4365]
+        yellow_cube: [0.76, 0.0, 0.4365]
+
+    # World-file geometry (rb3_pick_place.sdf): table, and the storage box at (0.70, 0, 0.40): floor + 4 walls.
+    obstacles: [table, box_floor, box_front, box_back, box_left, box_right]
+    obstacle:
+      table:
+        position: [0.6, 0.0, 0.378]
+        size: [0.8, 1.0, 0.04]       # top surface at z = 0.398: world table top is 0.40; 2 mm clearance so a cube resting on it
+                                     # is not reported in contact (execution aborts when MoveIt re-checks the path)
+      box_floor:
+        position: [0.70, 0.0, 0.405]
+        size: [0.22, 0.17, 0.01]
+      box_front:
+        position: [0.805, 0.0, 0.45]
+        size: [0.01, 0.17, 0.08]
+      box_back:
+        position: [0.595, 0.0, 0.45]
+        size: [0.01, 0.17, 0.08]
+      box_left:
+        position: [0.70, 0.08, 0.45]
+        size: [0.20, 0.01, 0.08]
+      box_right:
+        position: [0.70, -0.08, 0.45]
+        size: [0.20, 0.01, 0.08]
+
+    # Optional perception (launch argument perception:=true): object x, y and yaw are measured from ArUco markers
+    # (rb3_aruco publishes TF frames aruco_<id>). `perception.enabled` is set by the launch file, not here.
+    perception:
+      marker_frame_prefix: aruco_
+      timeout: 20.0         # s to wait for every marker
+      samples: 15           # detections averaged per marker
+      max_age: 1.0          # s; older marker frames count as lost
+      max_deviation: 0.20   # m; a marker farther than this from the nominal object position is rejected (outlier gate; positions come from the camera)
+      use_z: false          # false: cubes rest on the table: keep the nominal z, and get x,y from the camera ray through the marker
+                            #   centre intersected with the nominal top-face plane (marker-size depth is biased ~2%);
+                            # true: use the full measured marker position
+      camera_frame: camera_color_optical_frame   # ray origin (use_z: false)
+
+    objects: [red_cube, blue_cube, yellow_cube]
+    object:
+      red_cube:
+        marker_id: 0   # ArUco id on the top face (rb3_sim world)
+        position: [0.45, -0.20, 0.425]
+        size: [0.05, 0.05, 0.05]
+      blue_cube:
+        marker_id: 1   # ArUco id on the top face (rb3_sim world)
+        position: [0.45, 0.0, 0.425]
+        size: [0.05, 0.05, 0.05]
+      yellow_cube:
+        marker_id: 2   # ArUco id on the top face (rb3_sim world)
+        position: [0.45, 0.20, 0.425]
+        size: [0.05, 0.05, 0.05]

@@ -1,0 +1,31 @@
+# REAL HARDWARE (rbpodo_hardware/RBPodoHardwareInterface). NOT launched or tested by Claude.
+# Values are copied from upstream rbpodo_bringup/config/controllers.yaml; nothing here is verified on a robot.
+# Differences from fake/sim that matter:
+#  - the driver exports only position + effort STATE interfaces (no velocity state) -> state_interfaces: [position]
+#  - only ONE command-interface family may be active at a time (do not also spawn upstream
+#    "position_controllers"; it conflicts with this trajectory controller)
+#  - update_rate 30 Hz and open_loop_control: true come from upstream; open_loop_control hides tracking error.
+# REVIEW BEFORE ANY HARDWARE USE (Stage 8/9): update_rate, open_loop_control, tolerances, speed limits.
+controller_manager:
+  ros__parameters:
+    update_rate: 30  # Hz (upstream value)
+    enforce_command_limits: true  # NOT upstream. Recommended: clamps commands to URDF limits (fake/sim tests show
+                                  # that without it a 4.0 rad goal is passed on). URDF limits are unverified.
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    joint_trajectory_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+joint_trajectory_controller:
+  ros__parameters:
+    joints: [base, shoulder, elbow, wrist1, wrist2, wrist3]
+    command_interfaces: [position]
+    state_interfaces: [position]
+    action_monitor_rate: 20.0
+    allow_partial_joints_goal: false
+    open_loop_control: true   # upstream value, needs review
+    constraints:
+      stopped_velocity_tolerance: 0.01  # upstream value
+      goal_time: 0.0                    # upstream value

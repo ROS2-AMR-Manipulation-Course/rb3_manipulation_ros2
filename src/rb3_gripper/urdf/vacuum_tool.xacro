@@ -1,0 +1,94 @@
+<?xml version="1.0"?>
+<!--
+  PLACEHOLDER 4-cup vacuum (suction) tool, simplified from the reference picture docs/images/vacuum_gripper.png
+  (rectangular plate, round flange adapter in the middle, 4 bellows cups with push-in fittings).
+  The vendor STEP file (meshes/2_vacuum_gripper.STEP, a different 2-cup model) is NOT used: it needs a converter.
+  SIMULATION / FAKE HARDWARE ONLY. Dimensions and masses are invented from the picture's proportions;
+  replace with the real tool's datasheet before any hardware use. Rigid (no joints); suction is software (6b-2).
+
+  Frame (vacuum_base): z = tool direction (link6 -y). Flange at z=0.
+    base  : adapter disc r0.04 (z 0..0.010), plate 0.20 x 0.12 x 0.005 (z 0.010..0.015), 4 fittings on top.
+    stem  : frame z=0.015, 4 short stems under the plate (0.018 long).
+    cup   : frame z=0.033, 4 bellows r0.016 x0.032 + lips r0.024 x0.006; cup face at +0.038.
+  Cups at x +-0.08, y +-0.045. vacuum_tcp = centre of the 4 cup faces, 0.071 m from the flange.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="vac_cyl_visual_collision" params="x y z r l mat col">
+    <visual><origin xyz="${x} ${y} ${z}"/><geometry><cylinder radius="${r}" length="${l}"/></geometry>
+      <material name="${mat}"><color rgba="${col}"/></material></visual>
+    <collision><origin xyz="${x} ${y} ${z}"/><geometry><cylinder radius="${r}" length="${l}"/></geometry></collision>
+  </xacro:macro>
+
+  <xacro:macro name="placeholder_vacuum_tool" params="parent:=tcp prefix:=vacuum_">
+    <xacro:property name="gx" value="0.08"/>
+    <xacro:property name="gy" value="0.045"/>
+    <link name="${prefix}base">
+      <visual><origin xyz="0 0 0.005"/><geometry><cylinder radius="0.04" length="0.010"/></geometry>
+        <material name="${prefix}steel"><color rgba="0.75 0.75 0.78 1"/></material></visual>
+      <collision><origin xyz="0 0 0.005"/><geometry><cylinder radius="0.04" length="0.010"/></geometry></collision>
+      <visual><origin xyz="0 0 0.0125"/><geometry><box size="0.20 0.12 0.005"/></geometry>
+        <material name="${prefix}steel"/></visual>
+      <collision><origin xyz="0 0 0.0125"/><geometry><box size="0.20 0.12 0.005"/></geometry></collision>
+      <xacro:foreach_fitting/>
+      <inertial><origin xyz="0 0 0.01"/><mass value="0.25"/>
+        <inertia ixx="3.0e-4" ixy="0" ixz="0" iyy="8.4e-4" iyz="0" izz="1.1e-3"/></inertial>
+    </link>
+    <joint name="${prefix}base_joint" type="fixed">
+      <parent link="${parent}"/><child link="${prefix}base"/>
+      <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+    </joint>
+
+    <link name="${prefix}stem">
+      <xacro:foreach_stem/>
+      <inertial><origin xyz="0 0 0.009"/><mass value="0.06"/>
+        <inertia ixx="1.2e-4" ixy="0" ixz="0" iyy="3.8e-4" iyz="0" izz="5.0e-4"/></inertial>
+    </link>
+    <joint name="${prefix}stem_joint" type="fixed">
+      <parent link="${prefix}base"/><child link="${prefix}stem"/>
+      <origin xyz="0 0 0.015"/>
+    </joint>
+
+    <link name="${prefix}cup">
+      <xacro:foreach_cup/>
+      <inertial><origin xyz="0 0 0.018"/><mass value="0.08"/>
+        <inertia ixx="1.6e-4" ixy="0" ixz="0" iyy="5.1e-4" iyz="0" izz="6.7e-4"/></inertial>
+    </link>
+    <joint name="${prefix}cup_joint" type="fixed">
+      <parent link="${prefix}stem"/><child link="${prefix}cup"/>
+      <origin xyz="0 0 0.018"/>
+    </joint>
+
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}tcp_joint" type="fixed">
+      <parent link="${prefix}cup"/><child link="${prefix}tcp"/>
+      <origin xyz="0 0 0.038"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- the four corner positions, written out (xacro has no loops) -->
+  <xacro:macro name="foreach_fitting">
+    <xacro:vac_fitting x="0.08" y="0.045"/><xacro:vac_fitting x="-0.08" y="0.045"/>
+    <xacro:vac_fitting x="0.08" y="-0.045"/><xacro:vac_fitting x="-0.08" y="-0.045"/>
+  </xacro:macro>
+  <xacro:macro name="vac_fitting" params="x y">
+    <xacro:vac_cyl_visual_collision x="${x}" y="${y}" z="0.0075" r="0.009" l="0.005" mat="vacuum_steel" col="0.75 0.75 0.78 1"/>
+    <xacro:vac_cyl_visual_collision x="${x}" y="${y}" z="0.0035" r="0.005" l="0.007" mat="vacuum_blue_fitting" col="0.2 0.6 0.9 1"/>
+  </xacro:macro>
+
+  <xacro:macro name="foreach_stem">
+    <xacro:vac_stem x="0.08" y="0.045"/><xacro:vac_stem x="-0.08" y="0.045"/>
+    <xacro:vac_stem x="0.08" y="-0.045"/><xacro:vac_stem x="-0.08" y="-0.045"/>
+  </xacro:macro>
+  <xacro:macro name="vac_stem" params="x y">
+    <xacro:vac_cyl_visual_collision x="${x}" y="${y}" z="0.009" r="0.007" l="0.018" mat="vacuum_steel" col="0.75 0.75 0.78 1"/>
+  </xacro:macro>
+
+  <xacro:macro name="foreach_cup">
+    <xacro:vac_cup x="0.08" y="0.045"/><xacro:vac_cup x="-0.08" y="0.045"/>
+    <xacro:vac_cup x="0.08" y="-0.045"/><xacro:vac_cup x="-0.08" y="-0.045"/>
+  </xacro:macro>
+  <xacro:macro name="vac_cup" params="x y">
+    <xacro:vac_cyl_visual_collision x="${x}" y="${y}" z="0.016" r="0.016" l="0.032" mat="vacuum_green" col="0.6 0.85 0.1 1"/>
+    <xacro:vac_cyl_visual_collision x="${x}" y="${y}" z="0.035" r="0.024" l="0.006" mat="vacuum_blue" col="0.1 0.15 0.7 1"/>
+  </xacro:macro>
+</robot>

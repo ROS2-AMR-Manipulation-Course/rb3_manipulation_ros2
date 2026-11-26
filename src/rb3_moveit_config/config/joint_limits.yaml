@@ -1,0 +1,50 @@
+# Position limits come from the URDF (+-3.14 rad, UNVERIFIED against the datasheet).
+# Velocity limits copy the URDF/upstream value (3.14 rad/s, unverified).
+# ACCELERATION LIMITS ARE PLACEHOLDERS (2.0 rad/s^2): there is no manufacturer value in the repo.
+# They are for fake hardware and Gazebo only and must be replaced with datasheet values before any hardware use.
+# Pilz and time parameterization need acceleration limits.
+default_velocity_scaling_factor: 0.1
+default_acceleration_scaling_factor: 0.1
+
+joint_limits:
+  base:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  shoulder:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  elbow:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  wrist1:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  wrist2:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  wrist3:
+    has_velocity_limits: true
+    max_velocity: 3.14
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  # PLACEHOLDER gripper (rb3_gripper): invented values, simulation only. Linear joints (m/s, m/s^2).
+  gripper_left_finger_joint:
+    has_velocity_limits: true
+    max_velocity: 0.1
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  gripper_right_finger_joint:
+    has_velocity_limits: true
+    max_velocity: 0.1
+    has_acceleration_limits: true
+    max_acceleration: 1.0

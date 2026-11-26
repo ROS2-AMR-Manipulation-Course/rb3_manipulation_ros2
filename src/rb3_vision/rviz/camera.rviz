@@ -1,0 +1,26 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: link0
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+    - Class: rviz_default_plugins/Image
+      Name: Color
+      Enabled: true
+      Topic: {Value: /camera/color/image_raw, Depth: 5, Reliability Policy: Best Effort}
+    - Class: rviz_default_plugins/PointCloud2
+      Name: PointCloud
+      Enabled: true
+      Topic: {Value: /camera/depth/color/points, Depth: 2, Reliability Policy: Reliable}
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: RGB8
+  Enabled: true
+  Name: root

@@ -1,0 +1,35 @@
+# Simulation controllers (Gazebo). Simulation only.
+# Fake/hardware counterparts: rb3_control/config/controllers_{fake,hw}.yaml.
+# Differences: the Gazebo system also exports a velocity STATE interface; the real driver does not.
+controller_manager:
+  ros__parameters:
+    update_rate: 100  # Hz
+    use_sim_time: true
+    enforce_command_limits: true  # clamp commands to the URDF limits (upstream default: disabled)
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    joint_trajectory_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+joint_trajectory_controller:
+  ros__parameters:
+    joints: [base, shoulder, elbow, wrist1, wrist2, wrist3]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    # MTC/MoveIt Cartesian segments end with a tiny non-zero velocity (e.g. 5e-4 rad/s) and the controller rejects
+    # such goals by default. Simulation / fake hardware ONLY; controllers_hw.yaml is unchanged.
+    allow_nonzero_velocity_at_trajectory_end: true
+    action_monitor_rate: 20.0
+    constraints:
+      stopped_velocity_tolerance: 0.02
+      goal_time: 1.0
+      # Test-policy tolerances (rad), not manufacturer values.
+      base: {trajectory: 0.1, goal: 0.02}
+      shoulder: {trajectory: 0.1, goal: 0.02}
+      elbow: {trajectory: 0.1, goal: 0.02}
+      wrist1: {trajectory: 0.1, goal: 0.02}
+      wrist2: {trajectory: 0.1, goal: 0.02}
+      wrist3: {trajectory: 0.1, goal: 0.02}

@@ -1,0 +1,15 @@
+# colcon output
+build/
+install/
+log/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Claude Code per-user settings
+.claude/settings.local.json
+
+# Upstream Rainbow Robotics driver: separate git repository, not tracked here.
+#   https://github.com/RainbowRobotics/rbpodo_ros2.git  (commit 5e8294a when this repository was created)
+src/rbpodo_ros2/

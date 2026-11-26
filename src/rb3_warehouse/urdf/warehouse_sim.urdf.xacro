@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<!--
+  Warehouse variant of the Gazebo description. SIMULATION ONLY. Includes the existing rb3_sim description UNCHANGED
+  (suction_objects:=none, so its three cube suction plugins are off) and adds one Gazebo DetachableJoint per suction
+  package of the warehouse world, same mechanism as rb3_sim (see scripts/warehouse_vacuum_node.py).
+  warehouse_suction_objects: comma separated model names (max 8), default the four packages on the belt.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rb3_warehouse_sim">
+  <xacro:arg name="warehouse_suction_objects" default="pkg_s1,pkg_m1,pkg_l1,pkg_s2"/>
+  <xacro:include filename="$(find rb3_sim)/urdf/rb3_1200e_sim.urdf.xacro"/>
+
+  <xacro:macro name="wh_suction_object" params="obj">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+        <parent_link>link6</parent_link>
+        <child_model>${obj}</child_model>
+        <child_link>link</child_link>
+        <attach_topic>/vacuum/attach/${obj}</attach_topic>
+        <detach_topic>/vacuum/detach/${obj}</detach_topic>
+        <output_topic>/vacuum/joint_state/${obj}</output_topic>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:property name="wh_objs" value="${[o for o in '$(arg warehouse_suction_objects)'.split(',') if o]}"/>
+  <xacro:if value="${'$(arg tool)' == 'vacuum'}">
+    <xacro:if value="${len(wh_objs) > 0}"><xacro:wh_suction_object obj="${wh_objs[0]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 1}"><xacro:wh_suction_object obj="${wh_objs[1]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 2}"><xacro:wh_suction_object obj="${wh_objs[2]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 3}"><xacro:wh_suction_object obj="${wh_objs[3]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 4}"><xacro:wh_suction_object obj="${wh_objs[4]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 5}"><xacro:wh_suction_object obj="${wh_objs[5]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 6}"><xacro:wh_suction_object obj="${wh_objs[6]}"/></xacro:if>
+    <xacro:if value="${len(wh_objs) > 7}"><xacro:wh_suction_object obj="${wh_objs[7]}"/></xacro:if>
+  </xacro:if>
+</robot>

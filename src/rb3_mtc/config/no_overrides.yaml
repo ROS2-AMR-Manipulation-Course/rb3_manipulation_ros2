@@ -1,0 +1,3 @@
+# Placeholder overrides file (the launch file always loads one more yaml after mtc_params.yaml).
+mtc:
+  ros__parameters: {}

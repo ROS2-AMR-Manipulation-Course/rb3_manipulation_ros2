@@ -1,0 +1,9 @@
+<library path="rb3_hardware">
+    <class name="rb3_hardware/RB3HardwareInterface"
+           type="rb3_hardware::RB3HardwareInterface"
+           base_class_type="hardware_interface::SystemInterface">
+        <description>
+            Hardware interface for the RB3-1200 (derived from rbpodo_hardware, with safety patches).
+        </description>
+    </class>
+</library>

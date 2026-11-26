@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<!--
+  Tool selector (PLACEHOLDER tools, simulation / fake hardware only).
+  Include this at file scope, then use the macros below with the property ${eff_tool}.
+
+    tool:=auto (default)  -> two_finger if with_gripper:=true, otherwise none (the pre-6b behaviour)
+    tool:=none|two_finger|vacuum|marker
+
+  Every tool exposes a `tool_tcp` frame (identical pose to gripper_tcp / vacuum_tcp / marker_tcp).
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="tool" default="auto"/>
+  <xacro:arg name="with_gripper" default="false"/>
+  <xacro:property name="eff_tool"
+    value="${'$(arg tool)' if '$(arg tool)' != 'auto' else ('two_finger' if '$(arg with_gripper)'.lower() == 'true' else 'none')}"/>
+
+  <xacro:include filename="$(find rb3_gripper)/urdf/placeholder_gripper.xacro"/>
+  <xacro:include filename="$(find rb3_gripper)/urdf/vacuum_tool.xacro"/>
+  <xacro:include filename="$(find rb3_gripper)/urdf/marker_tool.xacro"/>
+
+  <xacro:macro name="rb3_tool_frame" params="source">
+    <link name="tool_tcp"/>
+    <joint name="tool_tcp_joint" type="fixed">
+      <parent link="${source}"/><child link="tool_tcp"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- Links / fixed joints of the selected tool, mounted on `parent` (the arm flange frame `tcp`). -->
+  <xacro:macro name="rb3_tool" params="tool parent:=tcp">
+    <xacro:if value="${tool == 'two_finger'}">
+      <xacro:placeholder_gripper parent="${parent}"/>
+      <xacro:rb3_tool_frame source="gripper_tcp"/>
+    </xacro:if>
+    <xacro:if value="${tool == 'vacuum'}">
+      <xacro:placeholder_vacuum_tool parent="${parent}"/>
+      <xacro:rb3_tool_frame source="vacuum_tcp"/>
+    </xacro:if>
+    <xacro:if value="${tool == 'marker'}">
+      <xacro:placeholder_marker_tool parent="${parent}"/>
+      <xacro:rb3_tool_frame source="marker_tcp"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- Second <ros2_control> block with mock components (only the two-finger gripper has joints). -->
+  <xacro:macro name="rb3_tool_mock_ros2_control" params="tool">
+    <xacro:if value="${tool == 'two_finger'}">
+      <xacro:placeholder_gripper_mock_ros2_control/>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- Joint tags to put inside the Gazebo <ros2_control> block. -->
+  <xacro:macro name="rb3_tool_ros2_joints" params="tool">
+    <xacro:if value="${tool == 'two_finger'}">
+      <xacro:placeholder_gripper_ros2_joints/>
+    </xacro:if>
+  </xacro:macro>
+</robot>

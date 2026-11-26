@@ -1,0 +1,108 @@
+<?xml version="1.0"?>
+<!-- Pick-and-place world. All sizes/poses are placeholders chosen for simulation (see docs/gazebo_simulation.md). -->
+<sdf version="1.9">
+  <world name="rb3_pick_place">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <gravity>0 0 -9.81</gravity>
+
+    <!-- bullet-featherstone (not the default DART): DART has no mimic-joint constraint, which the placeholder
+         gripper's second finger needs (rb3_gripper). -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics">
+      <engine><filename>gz-physics-bullet-featherstone-plugin</filename></engine>
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <!-- needed by the simulated D435i (rb3_vision) -->
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"><render_engine>ogre2</render_engine></plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry>
+          <material>
+            <ambient>0.7 0.7 0.7 1</ambient>
+            <diffuse>0.7 0.7 0.7 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="table">
+      <static>true</static>
+      <pose>0.6 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="top_col"><pose>0 0 0.38 0 0 0</pose><geometry><box><size>0.8 1.0 0.04</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="top_vis"><pose>0 0 0.38 0 0 0</pose><geometry><box><size>0.8 1.0 0.04</size></box></geometry><material><ambient>0.6 0.45 0.3 1</ambient><diffuse>0.6 0.45 0.3 1</diffuse></material></visual>
+        <collision name="leg0_col"><pose>0.35 0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry></collision>
+        <visual name="leg0_vis"><pose>0.35 0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry><material><ambient>0.4 0.3 0.2 1</ambient><diffuse>0.4 0.3 0.2 1</diffuse></material></visual>
+        <collision name="leg1_col"><pose>0.35 -0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry></collision>
+        <visual name="leg1_vis"><pose>0.35 -0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry><material><ambient>0.4 0.3 0.2 1</ambient><diffuse>0.4 0.3 0.2 1</diffuse></material></visual>
+        <collision name="leg2_col"><pose>-0.35 0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry></collision>
+        <visual name="leg2_vis"><pose>-0.35 0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry><material><ambient>0.4 0.3 0.2 1</ambient><diffuse>0.4 0.3 0.2 1</diffuse></material></visual>
+        <collision name="leg3_col"><pose>-0.35 -0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry></collision>
+        <visual name="leg3_vis"><pose>-0.35 -0.45 0.18 0 0 0</pose><geometry><box><size>0.05 0.05 0.36</size></box></geometry><material><ambient>0.4 0.3 0.2 1</ambient><diffuse>0.4 0.3 0.2 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="storage_box">
+      <static>true</static>
+      <pose>0.70 0 0.4 0 0 0</pose>
+      <link name="link">
+        <collision name="floor_col"><pose>0 0 0.005 0 0 0</pose><geometry><box><size>0.22 0.17 0.01</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="floor_vis"><pose>0 0 0.005 0 0 0</pose><geometry><box><size>0.22 0.17 0.01</size></box></geometry><material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+        <collision name="wall_front_col"><pose>0.105 0 0.05 0 0 0</pose><geometry><box><size>0.01 0.17 0.08</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="wall_front_vis"><pose>0.105 0 0.05 0 0 0</pose><geometry><box><size>0.01 0.17 0.08</size></box></geometry><material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+        <collision name="wall_back_col"><pose>-0.105 0 0.05 0 0 0</pose><geometry><box><size>0.01 0.17 0.08</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="wall_back_vis"><pose>-0.105 0 0.05 0 0 0</pose><geometry><box><size>0.01 0.17 0.08</size></box></geometry><material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+        <collision name="wall_left_col"><pose>0 0.08 0.05 0 0 0</pose><geometry><box><size>0.2 0.01 0.08</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="wall_left_vis"><pose>0 0.08 0.05 0 0 0</pose><geometry><box><size>0.2 0.01 0.08</size></box></geometry><material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+        <collision name="wall_right_col"><pose>0 -0.08 0.05 0 0 0</pose><geometry><box><size>0.2 0.01 0.08</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="wall_right_vis"><pose>0 -0.08 0.05 0 0 0</pose><geometry><box><size>0.2 0.01 0.08</size></box></geometry><material><ambient>0.8 0.8 0.8 1</ambient><diffuse>0.8 0.8 0.8 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="cube_red">
+      <pose>0.45 -0.2 0.4255 0 0 0</pose>
+      <link name="link">
+        <inertial><mass>0.1</mass><inertia><ixx>4.16667e-05</ixx><iyy>4.16667e-05</iyy><izz>4.16667e-05</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <collision name="col"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="vis"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><material><ambient>1 0 0 1</ambient><diffuse>1 0 0 1</diffuse></material></visual>
+        <!-- ArUco id 0 on the top face; visual only (rb3_aruco). Plate 0.05 m incl. white quiet zone: marker side = 0.05*400/440 = 0.0455 m -->
+        <visual name="aruco"><pose>0 0 0.0251 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>0.05 0.05</size></plane></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><pbr><metal><albedo_map>materials/aruco_0.png</albedo_map><emissive_map>materials/aruco_0.png</emissive_map><metalness>0</metalness><roughness>1</roughness></metal></pbr></material></visual>
+      </link>
+    </model>
+    <model name="cube_blue">
+      <pose>0.45 0.0 0.4255 0 0 0</pose>
+      <link name="link">
+        <inertial><mass>0.1</mass><inertia><ixx>4.16667e-05</ixx><iyy>4.16667e-05</iyy><izz>4.16667e-05</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <collision name="col"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="vis"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><material><ambient>0 0 1 1</ambient><diffuse>0 0 1 1</diffuse></material></visual>
+        <!-- ArUco id 1 on the top face; visual only (rb3_aruco). Plate 0.05 m incl. white quiet zone: marker side = 0.05*400/440 = 0.0455 m -->
+        <visual name="aruco"><pose>0 0 0.0251 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>0.05 0.05</size></plane></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><pbr><metal><albedo_map>materials/aruco_1.png</albedo_map><emissive_map>materials/aruco_1.png</emissive_map><metalness>0</metalness><roughness>1</roughness></metal></pbr></material></visual>
+      </link>
+    </model>
+    <model name="cube_yellow">
+      <pose>0.45 0.2 0.4255 0 0 0</pose>
+      <link name="link">
+        <inertial><mass>0.1</mass><inertia><ixx>4.16667e-05</ixx><iyy>4.16667e-05</iyy><izz>4.16667e-05</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <collision name="col"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+        <visual name="vis"><geometry><box><size>0.05 0.05 0.05</size></box></geometry><material><ambient>1 1 0 1</ambient><diffuse>1 1 0 1</diffuse></material></visual>
+        <!-- ArUco id 2 on the top face; visual only (rb3_aruco). Plate 0.05 m incl. white quiet zone: marker side = 0.05*400/440 = 0.0455 m -->
+        <visual name="aruco"><pose>0 0 0.0251 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>0.05 0.05</size></plane></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><pbr><metal><albedo_map>materials/aruco_2.png</albedo_map><emissive_map>materials/aruco_2.png</emissive_map><metalness>0</metalness><roughness>1</roughness></metal></pbr></material></visual>
+      </link>
+    </model>
+  </world>
+</sdf>

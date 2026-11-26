@@ -1,0 +1,33 @@
+# Same controller and action names on fake, Gazebo and hardware (see rb3_control).
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names:
+    - joint_trajectory_controller
+    - gripper_controller
+
+  joint_trajectory_controller:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints:
+      - base
+      - shoulder
+      - elbow
+      - wrist1
+      - wrist2
+      - wrist3
+
+  gripper_controller:
+    type: GripperCommand
+    action_ns: gripper_cmd
+    default: true
+    joints:
+      - gripper_left_finger_joint
+
+trajectory_execution:
+  allowed_execution_duration_scaling: 1.5
+  # 5 s: the GripperCommand action needs the stall timeout (0.3 s) plus settling after contact, which exceeded the
+  # 1 s margin when closing on an object. Simulation / fake hardware values; review before any hardware use.
+  allowed_goal_duration_margin: 5.0
+  allowed_start_tolerance: 0.02

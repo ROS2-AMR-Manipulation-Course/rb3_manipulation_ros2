@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- Planning description: upstream RB3 with fake hardware plus the PLACEHOLDER gripper (rb3_gripper).
+     Kinematically identical to the Gazebo description (rb3_sim, with_gripper:=true). No real-driver ros2_control block. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rb3">
+  <xacro:arg name="model_id" default="rb3_1200e"/>
+  <xacro:arg name="with_gripper" default="true"/>
+  <!-- tool:=auto keeps the legacy behaviour (with_gripper:=true -> two_finger); the launch files pass tool explicitly -->
+  <xacro:include filename="$(find rb3_gripper)/urdf/rb3_fake.urdf.xacro"/>
+</robot>

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.8)
+project(rb3_gripper)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY urdf config worlds DESTINATION share/${PROJECT_NAME} OPTIONAL)
+ament_package()

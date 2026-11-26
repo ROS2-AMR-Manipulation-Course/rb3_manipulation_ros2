@@ -1,0 +1,137 @@
+<?xml version="1.0"?>
+<!--
+  RB3-1200 for Gazebo Harmonic. SIMULATION ONLY.
+  Includes the manufacturer's rb_6dof macro (links, joints, meshes, inertials) directly,
+  NOT the model file, so the real rbpodo_hardware ros2_control block is never present here.
+-->
+<robot name="rb3_1200e_sim" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="model_id" default="rb3_1200e"/>
+  <xacro:arg name="controllers_file" default=""/>
+  <!-- PLACEHOLDER tool (rb3_gripper: tool:=two_finger|vacuum|marker; with_gripper:=true means two_finger). -->
+  <xacro:arg name="with_gripper" default="false"/>
+  <!-- vacuum tool only: "none" = no suction plugins (e.g. conveyor world without the pick-and-place cubes) -->
+  <xacro:arg name="suction_objects" default="cube_red,cube_blue,cube_yellow"/>
+  <xacro:arg name="gripper_controllers_file" default=""/>
+  <!-- SIMULATION-ONLY effort override (N*m). Upstream joint.yaml has effort=10 for every joint, which
+       cannot hold the arm against gravity in Gazebo (position hold is a velocity command capped by
+       the effort limit). NOT a manufacturer value; the real robot's torque limits are set by its controller. -->
+  <xacro:arg name="sim_effort_limit" default="500"/>
+
+  <xacro:include filename="$(find rb3_description)/robots/rb_6dof.xacro"/>
+
+  <!-- Fix the base to the world.
+       sdformat drops a massless link attached to "world", and upstream link0 has no inertial.
+       base_mount is a SIMULATION-ONLY placeholder (NOT manufacturer data). It is rigidly fixed to
+       the world, so its mass/inertia have no dynamic effect. Upstream link0 is lumped into it. -->
+  <link name="world"/>
+  <link name="base_mount">
+    <inertial>
+      <mass value="1.0"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="world_to_base_mount" type="fixed">
+    <parent link="world"/>
+    <child link="base_mount"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="base_mount_to_link0" type="fixed">
+    <parent link="base_mount"/>
+    <child link="link0"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Links, joints and TCP follow upstream rb_6dof (same yaml data, meshes, TCP offset
+       "0 -0.0967 0", unverified against the datasheet). Only the joint effort limit differs. -->
+  <xacro:property name="model_id" value="$(arg model_id)"/>
+  <xacro:link name="link0" has_inertial="false"/>
+  <xacro:link name="link1"/>
+  <xacro:link name="link2"/>
+  <xacro:link name="link3"/>
+  <xacro:link name="link4"/>
+  <xacro:link name="link5"/>
+  <xacro:link name="link6"/>
+  <link name="tcp"/>
+
+  <xacro:macro name="sim_revolute" params="name model_id effort">
+    <xacro:property name="joints_props_file" value="$(find rb3_description)/robots/${model_id}/joint.yaml"/>
+    <xacro:property name="joints_props" value="${xacro.load_yaml(joints_props_file)}"/>
+    <xacro:property name="props" value="${joints_props[name]}"/>
+    <xacro:property name="limit" value="${props.limit}"/>
+    <joint name="${name}" type="revolute">
+      <origin xyz="${props.origin.xyz}" rpy="${props.origin.rpy}"/>
+      <parent link="${props.parent}"/>
+      <child link="${props.child}"/>
+      <axis xyz="${props.axis.xyz}"/>
+      <limit lower="${limit.lower}" upper="${limit.upper}" effort="${effort}" velocity="${limit.velocity}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:sim_revolute name="base" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <xacro:sim_revolute name="shoulder" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <xacro:sim_revolute name="elbow" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <xacro:sim_revolute name="wrist1" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <xacro:sim_revolute name="wrist2" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <xacro:sim_revolute name="wrist3" model_id="${model_id}" effort="$(arg sim_effort_limit)"/>
+  <joint name="tcp_joint" type="fixed">
+    <origin xyz="0 -0.0967 0" rpy="0 0 0"/>
+    <parent link="link6"/>
+    <child link="tcp"/>
+  </joint>
+
+  <xacro:include filename="$(find rb3_gripper)/urdf/tool_select.xacro"/>
+  <xacro:rb3_tool tool="${eff_tool}" parent="tcp"/>
+
+  <ros2_control name="GazeboSimSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+    <xacro:macro name="sim_ros2_joint" params="name">
+      <joint name="${name}">
+        <command_interface name="position"/>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </xacro:macro>
+    <xacro:sim_ros2_joint name="base"/>
+    <xacro:sim_ros2_joint name="shoulder"/>
+    <xacro:sim_ros2_joint name="elbow"/>
+    <xacro:sim_ros2_joint name="wrist1"/>
+    <xacro:sim_ros2_joint name="wrist2"/>
+    <xacro:sim_ros2_joint name="wrist3"/>
+    <xacro:rb3_tool_ros2_joints tool="${eff_tool}"/>
+  </ros2_control>
+
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg controllers_file)</parameters>
+      <xacro:if value="${eff_tool == 'two_finger'}">
+        <parameters>$(arg gripper_controllers_file)</parameters>
+      </xacro:if>
+    </plugin>
+  </gazebo>
+
+  <!-- PLACEHOLDER suction (Stage 6b-2, simulation only): one Gazebo DetachableJoint per pick-and-place cube.
+       Fixed joints are lumped, so the whole arm+tool end is link "link6" in the SDF. The joint is created
+       between link6 and the cube only when /vacuum/attach/<cube> is published (see scripts/vacuum_node.py). -->
+  <xacro:macro name="suction_object" params="cube">
+    <gazebo>
+      <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+        <parent_link>link6</parent_link>
+        <child_model>${cube}</child_model>
+        <child_link>link</child_link>
+        <attach_topic>/vacuum/attach/${cube}</attach_topic>
+        <detach_topic>/vacuum/detach/${cube}</detach_topic>
+        <output_topic>/vacuum/joint_state/${cube}</output_topic>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+  <xacro:if value="${eff_tool == 'vacuum' and '$(arg suction_objects)' != 'none'}">
+    <xacro:suction_object cube="cube_red"/>
+    <xacro:suction_object cube="cube_blue"/>
+    <xacro:suction_object cube="cube_yellow"/>
+  </xacro:if>
+
+</robot>

@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- Upstream RB3 with fake hardware (mock_components), optionally with a PLACEHOLDER tool on `tcp`
+     (tool:=two_finger|vacuum|marker; with_gripper:=true is the legacy spelling of tool:=two_finger). No real driver. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rb3">
+  <xacro:arg name="model_id" default="rb3_1200e"/>
+  <xacro:arg name="with_gripper" default="false"/>
+  <xacro:include filename="$(find rbpodo_description)/robots/$(arg model_id).urdf.xacro"/>
+  <xacro:include filename="$(find rb3_gripper)/urdf/tool_select.xacro"/>
+  <xacro:rb3_tool tool="${eff_tool}" parent="tcp"/>
+  <xacro:rb3_tool_mock_ros2_control tool="${eff_tool}"/>
+</robot>
