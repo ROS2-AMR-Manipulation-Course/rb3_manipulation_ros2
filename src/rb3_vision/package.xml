@@ -3,21 +3,30 @@
 <package format="3">
   <name>rb3_vision</name>
   <version>0.1.0</version>
-  <description>RealSense D435i camera vision for the RB3: simulated D435i in Gazebo (fixed outside the arm) with real-camera-compatible topics.</description>
+  <description>RealSense D435i camera vision for the RB3: simulated D435i in Gazebo with real-camera-compatible topics, and a box detector that measures packages on the conveyor from the depth image.</description>
   <maintainer email="yinchheanyun21@gmail.com">yunboyloy</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
 
   <exec_depend>rb3_sim</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>vision_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
 
   <test_depend>launch_testing_ament_cmake</test_depend>
   <test_depend>launch_testing_ros</test_depend>
-  <test_depend>sensor_msgs</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

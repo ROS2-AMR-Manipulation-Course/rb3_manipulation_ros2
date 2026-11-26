@@ -1,0 +1,23 @@
+# Box detector for the warehouse belt of rb3_sim (SIMULATION values; a real cell needs its own, measured ones).
+# All positions in link0 (m). Warehouse belt: centre y 0.70, 1.4 x 0.5 m, top at world z 0.75 = link0 z 0.55.
+box_detector:
+  ros__parameters:
+    target_frame: link0
+    belt:
+      belt_z: 0.55
+      x_min: -0.70
+      x_max: 0.70
+      y_center: 0.70
+      y_half_width: 0.23      # inside the guide rails
+      min_height: 0.04
+      max_height: 0.40
+    pick_zone:                # a box must lie completely inside; arm reach for every pose here is NOT checked
+      x_min: -0.25
+      x_max: 0.25
+    class_names: [small, medium, large]
+    classes:                  # length, width, height of the warehouse packages
+      small: [0.15, 0.15, 0.15]
+      medium: [0.25, 0.20, 0.20]
+      large: [0.35, 0.25, 0.25]
+    class_tolerance: 0.025    # every side within this, else "unknown"
+    max_rate: 10.0            # Hz, by image time stamp
