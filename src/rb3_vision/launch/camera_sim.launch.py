@@ -70,7 +70,7 @@ def generate_launch_description():
         DeclareLaunchArgument("headless", default_value="false"),
         DeclareLaunchArgument("rviz", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("world", default_value="rb3_pick_place.sdf"),
-        DeclareLaunchArgument("world_name", default_value="rb3_pick_place"),
+        DeclareLaunchArgument("world_name", default_value="", description="Empty: read from the world file."),
         DeclareLaunchArgument("tool", default_value="vacuum"),
         DeclareLaunchArgument("spawn_z", default_value="0.0"),
         DeclareLaunchArgument("camera_mount", default_value="world", choices=["world", "tool"]),

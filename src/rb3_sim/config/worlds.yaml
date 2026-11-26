@@ -1,0 +1,32 @@
+# World presets for launch/sim.launch.py  (ros2 launch rb3_sim sim.launch.py world:=<preset>). SIMULATION ONLY.
+# Every value is only a default: the matching launch argument overrides it. The Gazebo world name is read from the SDF.
+#   file            SDF in worlds/
+#   tool            auto | none | two_finger | vacuum | marker   (auto = two_finger if with_gripper:=true, else none)
+#   spawn_z         height of link0 in the world (m)
+#   suction         software suction on by default (it only runs when the tool is vacuum)
+#   suction_objects Gazebo models the suction may pick
+#   suction_config  yaml in config/ with object.<name>.size for those models
+#   conveyor        true: this world has the belt, so the carton spawner applies (spawn_packages, interval)
+#   camera          pose [x, y, z, roll, pitch, yaw] of the fixed RGB-D camera in the world (must match the SDF)
+presets:
+  empty:
+    file: rb3_empty.sdf
+  pick_place:
+    file: rb3_pick_place.sdf
+    suction: true
+    suction_objects: cube_red,cube_blue,cube_yellow
+    suction_config: pick_place_suction.yaml
+  conveyor:
+    file: rb3_conveyor.sdf
+    tool: vacuum
+    conveyor: true
+  drawing:
+    file: rb3_drawing.sdf
+    tool: marker
+  warehouse:
+    file: warehouse_sorting.sdf
+    tool: vacuum
+    spawn_z: 0.20
+    suction_objects: pkg_s1,pkg_m1,pkg_l1,pkg_s2
+    suction_config: warehouse_scene.yaml
+    camera: [0.0, 0.70, 1.95, 0.0, 1.5707963267949, 1.5707963267949]

@@ -54,6 +54,8 @@ ros2 launch rb3_description display.launch.py
 ```
 Simulate (headless): `colcon build --packages-select rb3_sim && source install/setup.bash && ros2 launch rb3_sim sim.launch.py`
 
+Choose a test world with `world:=empty|pick_place|conveyor|drawing|warehouse` ([details](docs/gazebo_simulation.md#choosing-a-world)).
+
 See [docs/robot_description.md](docs/robot_description.md) for validation commands.
 
 ## Documentation

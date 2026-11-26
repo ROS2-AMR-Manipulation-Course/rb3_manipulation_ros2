@@ -1,23 +1,20 @@
-"""Drawing world: Gazebo with a table, a drawing board and an ISO A2 sheet, plus the RB3 with the marker tool.
+"""Drawing world: table, drawing board and ISO A2 sheet, RB3 with the marker tool. SIMULATION ONLY.
 
-SIMULATION ONLY. Wraps sim.launch.py (world rb3_drawing.sdf, tool marker). Never starts a real driver.
+Short for:  ros2 launch rb3_sim sim.launch.py world:=drawing
+Every sim.launch.py argument can be passed through (headless, tool, ...).
   ros2 launch rb3_sim drawing.launch.py headless:=true
 """
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.substitutions import FindPackageShare
+from launch.substitutions import LaunchConfiguration
 
 
 def generate_launch_description():
-    sim = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare("rb3_sim"), "launch", "sim.launch.py"])),
-        launch_arguments={"headless": LaunchConfiguration("headless"), "world": "rb3_drawing.sdf",
-                          "world_name": "rb3_drawing", "tool": LaunchConfiguration("tool"),
-                          "suction_objects": "none"}.items())
-    return LaunchDescription([
-        DeclareLaunchArgument("headless", default_value="false", choices=["true", "false"]),
-        DeclareLaunchArgument("tool", default_value="marker", choices=["auto", "none", "two_finger", "vacuum", "marker"]),
-        sim,
-    ])
+    sim = os.path.join(get_package_share_directory("rb3_sim"), "launch", "sim.launch.py")
+    return LaunchDescription([IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(sim),
+        launch_arguments={"world": LaunchConfiguration("world", default="drawing")}.items())])

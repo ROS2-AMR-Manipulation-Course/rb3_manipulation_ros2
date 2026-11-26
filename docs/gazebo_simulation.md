@@ -23,7 +23,7 @@ src/rb3_sim/
 ├── config/sim_controllers.yaml     joint_state_broadcaster + joint_trajectory_controller (100 Hz)
 ├── worlds/rb3_empty.sdf            ground plane, sun, 1 ms physics step
 ├── worlds/rb3_pick_place.sdf       table, storage box, red/blue/yellow cubes
-├── launch/sim.launch.py            args: headless (default false), model_id, world (file name in worlds/ or full path), spawn_z
+├── launch/sim.launch.py            all worlds; see "Choosing a world"
 └── test/                           headless launch tests (empty world, pick-and-place world)
 ```
 
@@ -39,6 +39,28 @@ Expected: `ros2 control list_controllers` shows `joint_state_broadcaster` and `j
 
 Test: `colcon test --packages-select rb3_sim --event-handlers console_direct+` (about 1 minute).
 
+## Choosing a world
+```bash
+ros2 launch rb3_sim sim.launch.py world:=warehouse
+ros2 launch rb3_sim sim.launch.py world:=conveyor headless:=true interval:=4.0
+```
+Presets are in `src/rb3_sim/config/worlds.yaml`:
+
+| `world` | Default tool | Robot height (m) | Extras |
+|---|---|---|---|
+| `empty` (default) | auto | 0 | none |
+| `pick_place` | auto | 0 | cube suction (runs only with `tool:=vacuum`) |
+| `conveyor` | vacuum | 0 | carton spawner (`spawn_packages`, `interval`) |
+| `drawing` | marker | 0 | none |
+| `warehouse` | vacuum | 0.20 | RGB-D camera (`camera`); package suction with `suction:=true` |
+
+- Any argument you pass (`tool`, `spawn_z`, `suction`, `suction_objects`, `camera`, ...) overrides the preset.
+- `world:=` also takes an SDF file name from `worlds/` or a full path. The Gazebo world name is read from the file. A file whose world name matches a preset gets that preset's defaults; any other file gets no extras.
+- Suction uses the real `spawn_z` as its height offset. The MoveIt scene in `config/warehouse_scene.yaml` is generated for 0.20 m and does not follow it.
+- `conveyor.launch.py`, `drawing.launch.py` and `warehouse.launch.py` are short forms of `sim.launch.py world:=...`.
+- With `rb3_moveit_config sim_moveit.launch.py`, its own `tool` argument (default `two_finger`) overrides the preset: pass `tool:=` explicitly.
+- To add a world: put the SDF in `worlds/` and add a preset.
+
 ## Design decisions and findings
 1. **Differences from upstream** (everything else is read from upstream `joint.yaml`/`link.yaml`/meshes; comparison TESTED: joints, axes, origins, limits, meshes and masses are identical):
    - **Joint effort limit = 500 N·m (sim-only override, arg `sim_effort_limit`).** Upstream has effort 10 for every joint. In Gazebo the position hold is a velocity command capped by the effort limit, so with 10 N·m the arm collapsed onto the ground plane (observed: shoulder 1.68 rad, TCP z 0.04 m). 500 is not a manufacturer value; real torque limits are set by the robot controller. The upstream value of 10 looks like a placeholder (UNVERIFIED).
@@ -53,7 +75,7 @@ Run with the Gazebo window:
 ```bash
 ros2 launch rb3_sim sim.launch.py world:=rb3_pick_place.sdf
 ```
-`headless` now defaults to `false` (GUI). Add `headless:=true` for the server only. `world:=` takes a file name from `rb3_sim/worlds/` or a full path; the default is `rb3_empty.sdf`.
+`headless` now defaults to `false` (GUI). Add `headless:=true` for the server only. See "Choosing a world" above; the default is `empty`.
 
 **All sizes and poses are placeholders chosen for simulation, not measured values.** Frame: `world` = robot base (`link0`) at the origin, robot on the floor. Re-use these numbers for the MoveIt planning scene and MTC tasks (Stage 7), and update them together.
 

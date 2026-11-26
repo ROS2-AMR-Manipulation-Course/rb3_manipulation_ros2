@@ -12,7 +12,9 @@ install(PROGRAMS scripts/vacuum_node.py scripts/package_spawner.py scripts/cloud
   DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
   find_package(launch_testing_ament_cmake REQUIRED)
+  ament_add_pytest_test(test_world_presets test/test_world_presets.py)
   add_launch_test(test/test_sim_launch.py TIMEOUT 120)
   add_launch_test(test/test_pick_place_world.py TIMEOUT 120)
   add_launch_test(test/test_conveyor_world.py TIMEOUT 400)

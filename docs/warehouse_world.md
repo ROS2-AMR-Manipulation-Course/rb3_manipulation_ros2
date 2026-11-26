@@ -13,7 +13,8 @@ ros2 launch rb3_sim warehouse.launch.py model_id:=rb3_1200e_u        # RB3-1200E
 ros2 launch rb3_sim warehouse.launch.py headless:=true                # server only
 ```
 Arguments: `model_id` (`rb3_1200e` | `rb3_1200e_u`), `headless`, `tool` (`vacuum` placeholder | `none`), `camera` (bridge the overhead
-camera), `suction` (`false` | `true`), `suction_objects`, `world` (full path to another SDF). Run one simulation at a time (or use separate `GZ_PARTITION` / `ROS_DOMAIN_ID`).
+camera), `suction` (`false` | `true`), `suction_objects`, `world` (another SDF, full path).
+This launch is short for `ros2 launch rb3_sim sim.launch.py world:=warehouse`. Run one simulation at a time (or use separate `GZ_PARTITION` / `ROS_DOMAIN_ID`).
 Camera topics: `/camera/color/image_raw`, `/camera/color/camera_info`, `/camera/aligned_depth_to_color/image_raw`,
 `/camera/depth/color/points_gz` (same names as `rb3_vision`; TF `link0 -> camera_link -> camera_color_optical_frame`).
 
