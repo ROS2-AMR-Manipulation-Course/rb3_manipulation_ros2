@@ -22,11 +22,15 @@ The node prints `RESULT task=... solutions=N error_code=...`, `BEST_COST`, and, 
 
 ## Package
 ```
-rb3_mtc/  include/rb3_mtc/{scene_utils,config,tasks}.hpp   src/{scene_utils,config,tasks,mtc_node}.cpp
-          config/mtc_params.yaml  config/no_overrides.yaml  launch/mtc.launch.py
-          test/test_scene_utils.cpp (gtest)  test/test_mtc_plan.py (launch test)
+rb3_mtc/  include/rb3_mtc/{common,gripper,vacuum}/
+          src/common/     scene_utils.cpp
+          src/gripper/    config, tasks, perception, mtc_node   -> rb3_mtc_node
+          src/vacuum/     config, tasks, node                   -> vacuum_mtc_node (docs/vacuum_mtc.md)
+          config/         mtc_params.yaml, vacuum_task.yaml, no_overrides.yaml
+          launch/         mtc.launch.py, vacuum_mtc.launch.py
+          test/           test_scene_utils.cpp (gtest), test_mtc_*.py, test_vacuum_plan.py
 ```
-The library holds the scene helper, the parameter loader and the task builders. The node only reads parameters, adds the scene, plans and reports. No pose, distance or name is hard-coded in C++.
+This page describes the gripper tasks. Their library holds the scene helper, the parameter loader and the task builders. Their node only reads parameters, adds the scene, plans and reports. No pose, distance or name is hard-coded in C++.
 
 ## Tasks
 | Task | Stages |

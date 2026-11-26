@@ -23,7 +23,7 @@ Camera topics: `/camera/color/image_raw`, `/camera/color/camera_info`, `/camera/
 |---|---|---|
 | Robot pedestal | 0.40 x 0.40 m, top z = 0.20 m, robot base (link0) on top | placeholder size |
 | Input conveyor | 1.4 (x) x 0.5 (y) m, belt top z = 0.75 m, centre (0, 0.70); static belt, guide rails, pick-zone marking | size from brief |
-| Zone A small / B medium / C large / D reject | tables 0.50 x 0.50 m, top z = 0.40 m, bin rim 0.55 m, on an arc of radius 0.95 m around the robot at (-0.918,-0.246), (-0.545,-0.778), (0.545,-0.778), (0.918,-0.246); green, blue, yellow, red; letter signs on the fence at x = -0.87, -0.29, 0.29, 0.87 | zones from brief; arc chosen because tool-down placing into the first straight-row layout (A and D at 1.09 m) was out of reach (see rb3_vacuum_mtc) |
+| Zone A small / B medium / C large / D reject | tables 0.50 x 0.50 m, top z = 0.40 m, bin rim 0.55 m, on an arc of radius 0.95 m around the robot at (-0.918,-0.246), (-0.545,-0.778), (0.545,-0.778), (0.918,-0.246); green, blue, yellow, red; letter signs on the fence at x = -0.87, -0.29, 0.29, 0.87 | zones from brief; arc chosen because tool-down placing into the first straight-row layout (A and D at 1.09 m) was out of reach (see [vacuum_mtc.md](vacuum_mtc.md)) |
 | Overhead RGB-D camera | gantry (posts at x = ±1.0, y = 1.25), camera at (0, 0.70, 1.95), looking straight down, 1.2 m above the belt; D435i spec of `rb3_vision` | height from brief |
 | Safety fence | x -1.6..1.6, y -1.25..1.55, 1.8 m high, translucent mesh panels with collision, gate opening on the +x side (y 0..1.2) | placeholder |
 | Lighting | 4 hanging lamps at z = 3.0 m (spot lights, no shadows) on 4 columns + a weak directional light with shadows | placeholder |
@@ -33,7 +33,7 @@ Camera topics: `/camera/color/image_raw`, `/camera/color/camera_info`, `/camera/
 ## Vacuum suction in this world (for MTC / MoveIt)
 `ros2 launch rb3_sim warehouse.launch.py suction:=true [model_id:=rb3_1200e_u]` starts the world + robot with the placeholder vacuum tool + `vacuum_node.py`
 (`/vacuum/set_suction`, std_srvs/SetBool; attaches one of `pkg_s1, pkg_m1, pkg_l1, pkg_s2` when the cup faces are within 15 mm and 15 degrees of a top face). `urdf/rb3_1200e_sim.urdf.xacro`
-adds one Gazebo DetachableJoint per name in `suction_objects`. `config/warehouse_scene.yaml` (generated) holds the package sizes and the MoveIt scene. Motion and planning: package `rb3_vacuum_mtc`.
+adds one Gazebo DetachableJoint per name in `suction_objects`. `config/warehouse_scene.yaml` (generated) holds the package sizes and the MoveIt scene. Motion and planning: [vacuum_mtc.md](vacuum_mtc.md).
 
 ## Files
 Paths below are relative to `src/rb3_sim`. `worlds/warehouse_sorting.sdf` is **generated**: edit `scripts/make_warehouse_world.py`, then

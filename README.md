@@ -17,7 +17,7 @@ ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel grippe
 | 6c | Mini production line (Gazebo conveyor world) | 6c-1 done: roller conveyor, cartons, bin; no picking yet. [Doc](docs/conveyor_world.md) |
 | 6d | Drawing world (table, board, A2 sheet) | done: world + marker tool in Gazebo; centre reach tested, full-sheet reach with collisions not reliable. [Doc](docs/drawing_world.md) |
 | 6e | Warehouse sorting cell (Gazebo world, both arms) | done: now part of `rb3_sim`. [Doc](docs/warehouse_world.md) |
-| 6f | Vacuum pick-and-place with MTC in the warehouse | belt to zones A/B/C in Gazebo with both arms, placeholder suction; plan-only test on fake hardware. [README](src/rb3_vacuum_mtc/README.md) |
+| 6f | Vacuum pick-and-place with MTC in the warehouse | belt to zones A/B/C in Gazebo with both arms, placeholder suction; plan-only test on fake hardware. Now part of `rb3_mtc`. [Doc](docs/vacuum_mtc.md) |
 | 7 | MoveIt Task Constructor | 7a-7e done (home, pick, place, pick-and-place, 3-cube sequence executed in Gazebo) |
 | 8 | Ethernet hardware integration | done, build and fake tests only; never run on a robot. [Report](docs/stages/08-hardware-integration.md) |
 | 9 | Real-robot testing | not started |
@@ -33,8 +33,7 @@ rb3_manipulation_ws/
 ├── src/rb3_control/          controller configs (fake / hardware), fake launch, trajectory tests
 ├── src/rb3_gripper/          PLACEHOLDER parallel gripper (xacro, controller config)
 ├── src/rb3_moveit_config/    MoveIt 2 config (SRDF, limits, launch for fake and Gazebo)
-├── src/rb3_vacuum_mtc/       MTC vacuum pick-and-place for the warehouse cell
-├── src/rb3_mtc/              MoveIt Task Constructor tasks (home, pick; plan-only so far)
+├── src/rb3_mtc/              MoveIt Task Constructor tasks: gripper pick-and-place and vacuum pick-and-place
 ├── docs/              project documentation
 └── .claude/skills/    rb3-manipulation-engineer skill
 ```
@@ -76,6 +75,7 @@ See [docs/robot_description.md](docs/robot_description.md) for validation comman
 - [Conveyor world (mini production line)](docs/conveyor_world.md)
 - [Drawing world (A2 sheet)](docs/drawing_world.md)
 - [Warehouse sorting world](docs/warehouse_world.md)
+- [Vacuum pick-and-place (MTC)](docs/vacuum_mtc.md)
 - [Stage 6b-1 report (tool selector)](docs/stages/06b-tool-selector.md)
 - [Hardware bring-up](docs/hardware_bringup.md)
 - [Stage 8 report](docs/stages/08-hardware-integration.md)

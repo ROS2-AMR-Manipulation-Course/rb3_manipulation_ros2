@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "rb3_mtc/scene_utils.hpp"
+#include "rb3_mtc/common/scene_utils.hpp"
 
 TEST(SceneUtils, BoxObjectHasRequestedGeometry)
 {

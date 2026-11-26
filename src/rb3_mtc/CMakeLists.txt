@@ -13,19 +13,27 @@ find_package(moveit_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(std_srvs REQUIRED)
 
-add_library(rb3_mtc_lib src/scene_utils.cpp src/config.cpp src/tasks.cpp src/perception.cpp)
+# gripper pick-and-place (library, also used by the gtest) and its node
+add_library(rb3_mtc_lib src/common/scene_utils.cpp src/gripper/config.cpp src/gripper/tasks.cpp src/gripper/perception.cpp)
 target_include_directories(rb3_mtc_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 ament_target_dependencies(rb3_mtc_lib PUBLIC rclcpp moveit_task_constructor_core moveit_ros_planning_interface
   moveit_msgs geometry_msgs tf2_geometry_msgs tf2_ros)
 
-add_executable(rb3_mtc_node src/mtc_node.cpp)
+add_executable(rb3_mtc_node src/gripper/mtc_node.cpp)
 target_link_libraries(rb3_mtc_node rb3_mtc_lib)
 
+# vacuum pick-and-place (warehouse world of rb3_sim)
+add_executable(vacuum_mtc_node src/vacuum/node.cpp src/vacuum/config.cpp src/vacuum/tasks.cpp)
+target_include_directories(vacuum_mtc_node PRIVATE include)
+ament_target_dependencies(vacuum_mtc_node rclcpp moveit_task_constructor_core moveit_ros_planning_interface
+  moveit_msgs geometry_msgs std_srvs)
+
 install(TARGETS rb3_mtc_lib EXPORT export_rb3_mtc_lib ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
-install(TARGETS rb3_mtc_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS rb3_mtc_node vacuum_mtc_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 
@@ -39,6 +47,7 @@ if(BUILD_TESTING)
   add_launch_test(test/test_mtc_sequence.py TIMEOUT 1800)
   add_launch_test(test/test_mtc_perception.py TIMEOUT 400)
   add_launch_test(test/test_mtc_vision_pick.py TIMEOUT 1200)
+  add_launch_test(test/test_vacuum_plan.py TIMEOUT 400)
 endif()
 
 ament_package()

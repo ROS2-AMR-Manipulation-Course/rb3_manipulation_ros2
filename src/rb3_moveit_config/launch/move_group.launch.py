@@ -11,6 +11,7 @@ from moveit_configs_utils import MoveItConfigsBuilder
 
 def launch_setup(context):
     use_sim_time = LaunchConfiguration("use_sim_time")
+    model_id = LaunchConfiguration("model_id").perform(context)
     kin = LaunchConfiguration("kinematics").perform(context)
     tool = LaunchConfiguration("tool").perform(context)
     # per-tool semantic description (collision matrix, groups) and controller list; the two-finger
@@ -23,7 +24,7 @@ def launch_setup(context):
         MoveItConfigsBuilder("rb3", package_name="rb3_moveit_config")
         .robot_description(
             file_path="config/rb3.urdf.xacro",
-            mappings={"model_id": "rb3_1200e", "tool": tool, "use_fake_hardware": "true"},
+            mappings={"model_id": model_id, "tool": tool, "use_fake_hardware": "true"},
         )
         .robot_description_semantic(file_path=f"config/rb3{suffix}.srdf")
         .robot_description_kinematics(file_path=kinematics_file)
@@ -70,6 +71,9 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("use_sim_time", default_value="false"),
+            DeclareLaunchArgument("model_id", default_value="rb3_1200e", choices=["rb3_1200e", "rb3_1200e_u"],
+                                  description="Arm model; must match the running robot. The collision matrices "
+                                              "(*.srdf) were computed for rb3_1200e."),
             DeclareLaunchArgument("rviz", default_value="true", choices=["true", "false"]),
             DeclareLaunchArgument("tool", default_value="two_finger",
                                   choices=["none", "two_finger", "vacuum", "marker"],

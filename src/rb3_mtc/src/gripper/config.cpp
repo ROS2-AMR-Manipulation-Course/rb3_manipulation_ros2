@@ -1,4 +1,4 @@
-#include "rb3_mtc/config.hpp"
+#include "rb3_mtc/gripper/config.hpp"
 
 namespace rb3_mtc
 {

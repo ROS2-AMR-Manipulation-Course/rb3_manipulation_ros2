@@ -1,4 +1,4 @@
-#include "rb3_mtc/tasks.hpp"
+#include "rb3_mtc/gripper/tasks.hpp"
 
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/twist_stamped.hpp>

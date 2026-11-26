@@ -6,10 +6,10 @@
 
 #include <rclcpp/rclcpp.hpp>
 
-#include "rb3_mtc/config.hpp"
-#include "rb3_mtc/perception.hpp"
-#include "rb3_mtc/scene_utils.hpp"
-#include "rb3_mtc/tasks.hpp"
+#include "rb3_mtc/gripper/config.hpp"
+#include "rb3_mtc/gripper/perception.hpp"
+#include "rb3_mtc/common/scene_utils.hpp"
+#include "rb3_mtc/gripper/tasks.hpp"
 
 int main(int argc, char** argv)
 {
