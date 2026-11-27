@@ -49,6 +49,7 @@ ros2 service call /pick_zone/continue std_srvs/srv/Trigger                      
 ```
 - **Used only if** (otherwise `VISION_REJECTED reason`, exit code 6, planning scene untouched, no fall-back to the scene file): state `holding`; class small/medium/large (`unknown`: stop and wait for the operator); size within 25 mm of the class; whole box inside the zone and between the rails; standing on the belt; 5 camera frames newer than the held measurement, the newest at most 1 s old, each showing that box unmoved; no cut-off or unrecognised object at the held box; **nothing visible in or near the strip the held box hides** (below).
 - **Planning scene:** the belt packages of the scene file are removed. The held box (`vision_<id>`) and every other measured box are added with measured size and pose, 2 mm above the belt. The static cell and pallet boxes still come from the scene file.
+- **Planning gap:** while a box is picked, every other box is planned larger: `box_gap` = 3 cm on each side and on top (the picked box keeps its measured size; the output shows `SCENE_GAP`). Camera blocks, which already have a 1 cm margin, grow by 2 cm so that they keep the same smallest gap. This applies to all vacuum tasks. A tall box 5 cm beside the held box can now leave no path. **Joint tracking is still unsolved with it** (results below).
 - **Belt ends (V5a-2):** two blocks (`vision_end_neg`, `vision_end_pos`), between the rails, as tall as the tallest known box (+1 cm or what was seen), from |x| = 0.65 to 0.92. A cut-off object makes that end's block start 1 cm inside its visible inner edge. A block that reaches the held box rejects the data.
 - **Unrecognised objects (V5b):** each becomes a block (`vision_region_<n>`) around its visible points, 1 cm larger.
 - **Hidden space (V5b):** every measured or unrecognised object hides the space behind it, seen from the camera. That space is blocked (`vision_shadow_<n>`, as tall as the object, in the object's own angle, starting 5 mm from its sides). The camera position is a setting (`vision.camera_*`, checked against the simulated world by a test). **With a real camera it must be measured; a wrong value puts the blocks in the wrong place.**
@@ -83,7 +84,62 @@ ros2 service call /pick_zone/continue std_srvs/srv/Trigger                      
 - With hidden-space blocks around the held box too, the large box got no plan and the medium box one.
 - Before the hidden-space blocks, a large box hid about 4 cm of a lower box beside it, so that obstacle was too small (this also applied to V5a).
 
+### With the 3 cm planning gap (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27)
+The table above is the version without the gap (commit `77a9770`).
+
+| Check | Result |
+|---|---|
+| `test_vision_input` (2 new gap tests), `test_vacuum_plan` (new: 2 cm from another box gives no plan; 6 cm, or no gap, gives a plan), `test_scene_utils` | pass |
+| planning from camera data (`test_vacuum_vision_plan`) | passes. The touching-boxes case was **changed**: it now expects **no plan** (5 cm free beside a taller box); both boxes must still be inside obstacles |
+| 10 executed camera picks, three sets, in order | set 1: 10 of 10. **Set 2: failed at pick 2** while moving to the box: base joint lagged 0.119 rad, `wrist2` 0.109 rad (limit 0.100); picks 3 to 10 did not run. Set 3 (together with the software stop): 10 of 10 |
+| `pick_place_all`, 10 recorded runs (before the software stop was added) | all four delivered in **5 of 10**; the other 5 failed carrying `pkg_s2` (`wrist2` lagged 0.102 to 0.114 rad). No box moved more than 0.9 mm while not carried; smallest recorded gap 27 mm |
+| the same without the gap, 10 recorded runs | 8 of 10; 2 joint lag failures. In one run the carried large box hit `pkg_s2` (pushed 56 mm) |
+
+**Not known:** whether the gap causes more joint lag (few runs; the paths have not been compared). The 0.1 rad limit was not changed.
+
+**Other failures while testing the gap:** one planning run failed on the old touching-boxes expectation; in another the pick program printed its refusal and never exited (the exit bug below).
+
+**Exit bug (fixed):** when the pick program refused its arguments at once, it could stop its ROS thread before the thread had started, and then waited for ever. It now waits until the thread runs. A test (6 refused runs on one busy CPU) failed at attempt 2 before the fix; after it, all attempts exited in three runs of the test (18 of 18). The two-finger program `src/gripper/mtc_node.cpp` ends in a similar way and was **not** changed or tested for this.
+
 **Not tested:** `rb3_1200e_u`, the real robot or camera, picking while another box is closer than the test distances, the camera's view with the arm over the belt during a motion (the data is read once, before the arm moves), an unrecognised object during an executed pick, a stopper process that dies during a pick. The gripper MTC tests were not rerun.
+
+## Software stop for the cell (simulation only)
+
+> **This is NOT an emergency stop and not a safety function.** It is ordinary software: it can be slow, hang, crash or lose messages. A real robot and conveyor need a **physical, safety-rated emergency stop** that works without any of this. Never use this in its place, and never change or bypass the robot's own safety functions for it.
+
+`rb3_sim/scripts/cell_stop.py` starts with the warehouse world.
+```bash
+ros2 service call /cell/stop std_srvs/srv/Trigger     # stop; it stays stopped
+ros2 service call /cell/reset std_srvs/srv/Trigger    # allow commands again; restarts nothing
+ros2 topic echo /cell/stop_state                      # "ok" or "stopped: ..." (10 times a second)
+```
+| Part | After a stop |
+|---|---|
+| Belt (`conveyor_node.py`) | stops; refuses to start. Also if the stop signal is missing for 1 s |
+| Arm | `cell_stop` tells MoveIt to stop and cancels every goal of the arm controller; while stopped it also cancels new arm goals that it sees (after they have started) |
+| Vacuum pick program (executing, `use_sim_time`) | starts nothing without the "ok" signal; checks before each motion and before changing suction; ends with `CELL_STOP ...`, exit code 7 |
+| Suction | left as it is. The program does not use its automatic release after a failure if the cell is stopped, so a held box stays held |
+| Pick-zone stopper | goes to `fault`; refuses enable and continue until reset. `disable` clears the fault |
+
+**Recover (you decide each step; nothing happens by itself):** look at the arm, box and belt; `reset`; clear the stopper with `set_enabled false`; if a box is still held, remember that releasing it (`/vacuum/set_suction`, `data: false`) **drops it from where it is**. The arm stays where it stopped: there is no automatic way home. In Gazebo the simplest recovery is to restart the simulation.
+
+**Does not cover:** commands sent straight to Gazebo (for example the belt's roller topic) or to the suction service; the gripper (two-finger) tasks and other worlds; a belt node that has died (the rollers keep their last speed); a restart of `cell_stop` (it starts as "ok", so a stop is forgotten, though nothing restarts by itself). The pick program only needs the signal with `use_sim_time:=true`.
+
+### Results (**TESTED**, `test_cell_stop_sim`, Gazebo headless, `rb3_1200e`, 2026-11-27)
+| Stop pressed while | Result (two runs of 7 tests, both passed) |
+|---|---|
+| nothing moves | belt, stopper and pick program refuse; reset starts nothing |
+| the belt moves | reported stopped after 2 to 3 ms; the box travelled on 0 to 1 mm |
+| the arm moves to the box | arm still after 79 to 80 ms, at most 0.004 rad further; suction not switched on |
+| the arm carries the box | arm still after 120 ms, 0.005 rad further; **box stayed held** |
+| the arm leaves the released box | arm still after 9 ms, 0.001 rad further |
+| a goal is sent straight to the arm controller while stopped | cancelled; no joint movement measured |
+| `cell_stop` is killed with the belt running | belt reported stopped after about 1 s (992 to 995 ms); belt and pick program refused |
+
+Each run also checked that the arm could move again after a reset. Also passed on the final code: all 7 `rb3_vision` tests (new: the stopper's software stop), 4 `rb3_sim` tests (warehouse world and belt, presets, launch), 4 planning test files, 10 of 10 camera picks, and a fresh build from empty folders (10 packages). The two-finger tasks, other `rb3_sim` world tests and `rb3_hardware` tests were not run.
+
+
+**The times and distances are from the simulation only.** Gazebo's position-controlled joints and rollers stop almost at once; they say nothing about how a real robot or conveyor stops.
 
 ## Files
 `config/vacuum_task.yaml` (all distances, speeds 0.2 of the limits, 0.15 for camera picks, slots), scene from `rb3_sim/config/warehouse_scene.yaml` (generated by

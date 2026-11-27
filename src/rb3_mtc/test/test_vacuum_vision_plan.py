@@ -254,10 +254,15 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
         before = self.arm()
         out = run_mtc()
         self.assertFalse(parsed_regions(out), "a single box must not give unrecognised objects")
+        # {case: (boxes, a plan is expected)}. Touching: the large box is placed 5 cm from the held small one (wherever
+        # the belt stopped it). It is 10 cm taller, and with the 3 cm planning gap the tool has no path to the grasp.
+        near = self.truth("pkg_s1")[0] + 0.075 + 0.05 + 0.175
         cases = {
-            "small stacked on large": [("pkg_l1", 0.35, 0.75 + 0.125 + 0.002), ("pkg_s2", 0.37, 0.75 + 0.25 + 0.077)],
-            "small touching large": [("pkg_l1", 0.30, 0.75 + 0.125 + 0.002), ("pkg_s2", 0.5505, 0.75 + 0.077)]}
-        for label, layout in cases.items():
+            "small stacked on large": ([("pkg_l1", 0.35, 0.75 + 0.125 + 0.002), ("pkg_s2", 0.37, 0.75 + 0.25 + 0.077)],
+                                       True),
+            "small touching large": ([("pkg_l1", near, 0.75 + 0.125 + 0.002), ("pkg_s2", near + 0.2505, 0.75 + 0.077)],
+                                     False)}
+        for label, (layout, planned) in cases.items():
             for i, name in enumerate(("pkg_l1", "pkg_s2", "pkg_m1")):
                 zone_test.set_pose(name, 3.0 + 0.8 * i, 3.0, 0.2)
             self.spin_sim(1.0)
@@ -274,7 +279,10 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
                 self.assertEqual(missing, 0, f"{label}: {missing:.1%} of {name} is in no obstacle\n{out[-4000:]}")
             regions = parsed_regions(out)
             solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
-            self.assertTrue(solutions and int(solutions[-1]) > 0, out[-4000:])
+            self.assertIn("SCENE_GAP gap=0.03 ", out)
+            self.assertTrue(solutions, out[-4000:])
+            self.assertEqual(int(solutions[-1]) > 0, planned, f"{label}: {solutions[-1]} solutions\n{out[-4000:]}")
+            self.assertNotIn("EXECUTION", out)
             print(f"V5b {label}: both fully inside obstacles ({len(regions)} unrecognised region(s), "
                   f"{len(parsed(out, 'VISION_OBSTACLE'))} measured obstacle(s)); {solutions[-1]} solutions")
         self.assert_arm_still(before)

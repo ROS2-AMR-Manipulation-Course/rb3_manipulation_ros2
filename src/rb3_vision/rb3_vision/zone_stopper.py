@@ -134,6 +134,14 @@ class ZoneStopper:
             return [('belt', False)]
         return self._fault('the belt is running although it was stopped', now)
 
+    def software_stop(self, reason, now):
+        """The cell's software stop (cell_stop): fault in every active state; the first fault reason is kept."""
+        if self.state == 'idle':
+            return []
+        if self.state == 'fault':
+            return [('belt', False)]
+        return self._fault(f'software stop: {reason}', now)
+
     def tick(self, now):
         if self.state in ('running', 'stopping') and now - self.last_frame > self.settings.watchdog:
             return self._fault(f'no camera tracking for {self.settings.watchdog} s', now)

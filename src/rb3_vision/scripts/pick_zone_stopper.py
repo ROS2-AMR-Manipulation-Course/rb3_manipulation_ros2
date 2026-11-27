@@ -6,6 +6,9 @@ nothing stops the belt.
   ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: true}"   # start the belt and watch for boxes
   ros2 service call /pick_zone/continue std_srvs/srv/Trigger                     # after a held box: run on
   ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: false}"  # stop the belt (also clears a fault)
+After the cell's software stop (/cell/stop_state, see rb3_sim cell_stop.py; also when its signal goes missing after it
+was received) the stopper goes to "fault" and refuses enable and continue until the stop is reset.
+
 /pick_zone/set_pick_active (std_srvs/SetBool) is used by the picking program: true locks the held belt (continue is
 refused), false after a successful pick releases it. After a failed pick only disable removes the lock.
 
@@ -38,10 +41,12 @@ class PickZoneStopper(Node):
         self.box_pub = self.create_publisher(TrackedBox, '/pick_zone/box', latched)
         self.belt = self.create_client(SetBool, '/conveyor/set_running')
         self.last_seen = {}          # track id -> the latest TrackedBox message
+        self.cell_state, self.cell_time = None, None
         self.frame_header = None
         self.shown = None
         self.create_subscription(TrackedBoxArray, '/vision/tracked_boxes', self.on_boxes, 10)
         self.create_subscription(Bool, '/conveyor/running', self.on_belt, 10)
+        self.create_subscription(String, '/cell/stop_state', self.on_cell_state, 10)
         self.create_service(SetBool, '/pick_zone/set_enabled', self.on_enable)
         self.create_service(Trigger, '/pick_zone/continue', self.on_continue)
         self.create_service(SetBool, '/pick_zone/set_pick_active', self.on_pick)
@@ -64,10 +69,28 @@ class PickZoneStopper(Node):
     def on_belt(self, msg):
         self.act(self.stopper.belt_report(msg.data, time.monotonic()))
 
+    def blocked(self):
+        """The software stop's reason to do nothing, or ''. Without any cell_stop (never heard) there is none."""
+        if self.cell_state is None:
+            return ''
+        if self.cell_state != 'ok':
+            return self.cell_state
+        return 'no signal from the software stop (cell_stop)' if time.monotonic() - self.cell_time > 1.0 else ''
+
+    def on_cell_state(self, msg):
+        self.cell_state, self.cell_time = msg.data, time.monotonic()
+        if msg.data != 'ok' and self.stopper.state not in ('idle', 'fault'):
+            self.act(self.stopper.software_stop(msg.data, time.monotonic()))
+
     def on_tick(self):
+        if self.blocked() and self.stopper.state not in ('idle', 'fault'):
+            self.act(self.stopper.software_stop(self.blocked(), time.monotonic()))
         self.act(self.stopper.tick(time.monotonic()))
 
     def on_enable(self, request, response):
+        if request.data and self.blocked():
+            response.success, response.message = False, self.blocked()
+            return response
         if request.data and not self.belt.service_is_ready():
             response.success, response.message = False, 'no conveyor service /conveyor/set_running'
             return response
@@ -79,6 +102,9 @@ class PickZoneStopper(Node):
         return response
 
     def on_continue(self, _request, response):
+        if self.blocked():
+            response.success, response.message = False, self.blocked()
+            return response
         if self.stopper.state != 'holding':
             response.success, response.message = False, f'no held box (state {self.stopper.state})'
             return response

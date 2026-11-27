@@ -42,6 +42,10 @@ Config loadConfig(const rclcpp::Node::SharedPtr& n)
   c.velocity_scale = need<double>(n, "velocity_scale");
   c.acceleration_scale = need<double>(n, "acceleration_scale");
   c.cartesian_step = need<double>(n, "cartesian_step");
+  c.box_gap = need<double>(n, "box_gap");
+  c.block_margin = need<double>(n, "vision.cut_off_margin");
+  if (!(c.box_gap >= 0.0 && c.box_gap <= 0.10))
+    throw std::runtime_error("box_gap must be between 0 and 0.10 m");
   c.max_solutions = static_cast<int>(need<int64_t>(n, "max_solutions"));
   c.max_ik_solutions = static_cast<int>(need<int64_t>(n, "max_ik_solutions"));
   c.min_ik_distance = need<double>(n, "min_ik_distance");

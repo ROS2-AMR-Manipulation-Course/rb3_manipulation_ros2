@@ -7,7 +7,7 @@ install(DIRECTORY launch urdf config worlds textures
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(PROGRAMS scripts/conveyor_node.py scripts/vacuum_node.py scripts/package_spawner.py scripts/cloud_frame_fix.py
+install(PROGRAMS scripts/conveyor_node.py scripts/cell_stop.py scripts/vacuum_node.py scripts/package_spawner.py scripts/cloud_frame_fix.py
   scripts/make_warehouse_world.py scripts/make_textures.py scripts/check_reach.py scripts/grab_screenshots.py
   DESTINATION lib/${PROJECT_NAME})
 

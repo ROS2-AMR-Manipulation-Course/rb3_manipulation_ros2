@@ -446,3 +446,36 @@ TEST(VisionInput, theHeldBoxGetsNoBlocksAndUnrecognisedOrCutOffThingsCountToo)
   odd.frames[2].unrecognised.push_back({ 0.157, 0.30, 0.65, 0.75, 0.70 });
   expectRejected(odd.run(), "the strip the held box hides");
 }
+
+TEST(PlanningGap, otherBoxesGrowOnSidesAndTopButNotDownwards)
+{
+  Object box;
+  box.name = "pkg_s2";
+  box.size = { 0.15, 0.10, 0.20 };
+  box.position = { 0.5, 0.7, 0.65 };
+  box.yaw = 0.3;
+  const auto g = withGap(box, 0.03, 0.01);
+  EXPECT_NEAR(g.size[0], 0.21, 1e-12);
+  EXPECT_NEAR(g.size[1], 0.16, 1e-12);
+  EXPECT_NEAR(g.size[2], 0.23, 1e-12);
+  EXPECT_NEAR(g.position[2] - g.size[2] / 2.0, 0.55, 1e-12);  // same bottom
+  EXPECT_NEAR(topOf(g), 0.78, 1e-12);
+  EXPECT_DOUBLE_EQ(g.position[0], 0.5);
+  EXPECT_DOUBLE_EQ(g.yaw, 0.3);
+  EXPECT_EQ(withGap(box, 0.0, 0.01).size, box.size);
+}
+
+TEST(PlanningGap, cameraBlocksGetOnlyWhatTheirOwnMarginDoesNotGive)
+{
+  Object block;
+  block.size = { 0.10, 0.10, 0.10 };
+  block.position = { 0.0, 0.7, 0.60 };
+  block.name = "vision_region_0";  // already 1 cm larger on the sides and above
+  EXPECT_NEAR(withGap(block, 0.03, 0.01).size[0], 0.14, 1e-12);
+  EXPECT_NEAR(withGap(block, 0.03, 0.01).size[2], 0.12, 1e-12);
+  block.name = "vision_shadow_3";  // 1 cm on the sides only
+  EXPECT_NEAR(withGap(block, 0.03, 0.01).size[0], 0.14, 1e-12);
+  EXPECT_NEAR(withGap(block, 0.03, 0.01).size[2], 0.13, 1e-12);
+  block.name = "vision_end_pos";
+  EXPECT_NEAR(withGap(block, 0.03, 0.01).size[0], 0.16, 1e-12);
+}

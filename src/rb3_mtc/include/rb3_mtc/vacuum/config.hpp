@@ -1,6 +1,7 @@
 #pragma once
 // Parameters of the vacuum pick-and-place tasks: config/vacuum_task.yaml plus the generated warehouse scene
 // (rb3_sim/config/warehouse_scene.yaml). Positions are in the MoveIt `world` frame (link0 at the origin).
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
@@ -23,6 +24,20 @@ struct Object : Box
   bool graspable{ false };
 };
 
+// How an object that is NOT being picked enters the planning scene: grown so that a plan keeps `gap` from it, on all
+// sides and above (the bottom stays: the surface it stands on). Camera blocks of unrecognised objects already include
+// `margin` on the sides and above, hidden-space blocks on their sides only; only the rest is added to those.
+inline Object withGap(Object o, double gap, double margin)
+{
+  const bool region = o.name.rfind("vision_region_", 0) == 0;
+  const bool shadow = o.name.rfind("vision_shadow_", 0) == 0;
+  const double side = region || shadow ? std::max(gap - margin, 0.0) : gap;
+  const double above = region ? std::max(gap - margin, 0.0) : gap;
+  o.size = { o.size[0] + 2.0 * side, o.size[1] + 2.0 * side, o.size[2] + above };
+  o.position[2] += above / 2.0;
+  return o;
+}
+
 struct Zone
 {
   std::string id;
@@ -36,6 +51,7 @@ struct Config
   std::vector<std::string> tool_links;
   bool suction{ true };  // call the suction service between the task segments
   double velocity_scale{ 0.3 }, acceleration_scale{ 0.3 }, cartesian_step{ 0.005 };
+  double box_gap{ 0.03 }, block_margin{ 0.01 };  // see withGap(); block_margin is vision.cut_off_margin
   int max_solutions{ 10 }, max_ik_solutions{ 8 };
   double min_ik_distance{ 0.3 };  // joint-space distance between IK solutions that count as different
   double timeout{ 30.0 };

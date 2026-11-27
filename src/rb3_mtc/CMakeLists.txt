@@ -62,6 +62,7 @@ if(BUILD_TESTING)
   add_launch_test(test/test_vacuum_plan.py TIMEOUT 400)
   add_launch_test(test/test_vacuum_vision_plan.py TIMEOUT 900)
   add_launch_test(test/test_vacuum_vision_execute.py TIMEOUT 2400)
+  add_launch_test(test/test_cell_stop_sim.py TIMEOUT 1200)
 endif()
 
 ament_package()

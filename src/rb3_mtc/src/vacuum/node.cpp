@@ -18,6 +18,7 @@
 #include "rb3_mtc/common/scene_utils.hpp"
 #include "rb3_mtc/vacuum/config.hpp"
 #include "rb3_mtc/vacuum/tasks.hpp"
+#include "rb3_mtc/vacuum/cell_stop_watch.hpp"
 #include "rb3_mtc/vacuum/vision_source.hpp"
 
 using namespace rb3_vacuum;
@@ -97,6 +98,10 @@ int main(int argc, char** argv)
   rclcpp::executors::MultiThreadedExecutor executor;
   executor.add_node(node);
   std::thread spinner([&executor]() { executor.spin(); });
+  // A cancel() that comes before spin() has started is lost and join() below would wait for ever (seen when the node
+  // refuses its arguments at once on a busy CPU). So go on only when the executor really spins.
+  while (!executor.is_spinning())
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
   int rc = 3;
   try
@@ -105,6 +110,23 @@ int main(int argc, char** argv)
     const std::string mode = node->get_parameter("task").as_string();
     const std::string target = node->has_parameter("target_object") ? node->get_parameter("target_object").as_string() : "";
     const std::string zone_arg = node->has_parameter("zone") ? node->get_parameter("zone").as_string() : "";
+
+    // Executing in simulation: nothing moves unless the cell's SOFTWARE stop (rb3_sim cell_stop.py; not an emergency
+    // stop) is heard saying "ok". Checked between the motions; a motion that runs is cancelled by cell_stop itself.
+    std::unique_ptr<CellStopWatch> cell_stop;
+    if (cfg.execute && node->get_parameter("use_sim_time").as_bool())
+    {
+      cell_stop = std::make_unique<CellStopWatch>(node);
+      const auto reason = cell_stop->waitForOk(std::chrono::seconds(5));
+      if (!reason.empty())
+      {
+        std::cout << "CELL_STOP nothing started: " << reason << std::endl;
+        executor.cancel();
+        spinner.join();
+        rclcpp::shutdown();
+        return 7;
+      }
+    }
 
     // pick_from_vision: the belt packages of the scene file are replaced by what the camera sees; no fall-back.
     std::unique_ptr<VisionSource> vision;
@@ -192,7 +214,27 @@ int main(int argc, char** argv)
 
     // Camera picks: nothing moves and suction stays off once the stopper has left "holding". Checked between the motions
     // only: a motion already running is not interrupted.
+    auto cellStopped = [&](const std::string& when) {
+      const std::string reason = cell_stop ? cell_stop->blocked() : std::string();
+      if (reason.empty())
+        return false;
+      std::cout << "CELL_STOP " << when << ": " << reason << std::endl;
+      return true;
+    };
+    // After something failed: may suction be switched off as usual? Not after a software stop (the box would drop). The
+    // stop is announced before the motion is cancelled; the wait covers a message still on its way.
+    auto mayRelease = [&]() {
+      if (!cell_stop)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      if (!cellStopped("suction is left as it is"))
+        return true;
+      return false;
+    };
+
     auto mayMove = [&](const std::string& next) {
+      if (cellStopped("before " + next))
+        return false;
       if (!vision || vision->stillHolding(vision_id))
         return true;
       std::cout << "VISION_ABORT before " << next << ": the stopper left 'holding' or holds another box" << std::endl;
@@ -225,7 +267,9 @@ int main(int argc, char** argv)
       std::cout << "EXECUTION task=" << label << " error_code=" << exec.val << std::endl;
       if (exec.val != moveit::core::MoveItErrorCode::SUCCESS)
       {
-        fail_rc = 4;
+        if (cell_stop)
+          std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        fail_rc = cellStopped("during " + label) ? 7 : 4;
         return false;
       }
       return true;
@@ -237,7 +281,21 @@ int main(int argc, char** argv)
       const auto& v = cfg.slots.at(o.kind);
       return v[static_cast<size_t>(delivered[zoneFor(o)]) % v.size()];
     };
+    // Before each pick: the picked box at its real size, every other box (and camera block) grown by the planning gap.
+    auto applyGap = [&](const std::string& target_name) {
+      std::vector<Box> boxes;
+      for (const auto& n : cfg.object_order)
+      {
+        const auto& each = cfg.objects.at(n);
+        boxes.push_back(n == target_name ? each : withGap(each, cfg.box_gap, cfg.block_margin));
+      }
+      std::cout << "SCENE_GAP gap=" << cfg.box_gap << " target=" << target_name << " grown=" << boxes.size() - 1 << std::endl;
+      return addBoxes(boxes, cfg.world_frame);
+    };
+
     auto handle = [&](const std::string& obj) -> int {
+      if (!applyGap(obj))
+        throw std::runtime_error("could not update the collision objects in the planning scene");
       const auto& o = cfg.objects.at(obj);
       const std::string z = zoneFor(o);
       const auto off = slotOf(o);
@@ -248,17 +306,21 @@ int main(int argc, char** argv)
       if (!plan(createGraspTask(node, cfg, obj), "grasp", obj, fail))
         return fail;
       if (!mayMove("suction on"))
-        return 6;
+        return cellStopped("suction stays off") ? 7 : 6;
       if (!setSuction(node, cfg, true))
       {
-        setSuction(node, cfg, false);
+        if (mayRelease())
+          setSuction(node, cfg, false);
         return 5;
       }
       if (!plan(createCarryTask(node, cfg, obj, z, off), "carry", obj, fail))
       {
-        setSuction(node, cfg, false);  // never leave the package held after a failure
+        if (mayRelease())
+          setSuction(node, cfg, false);  // never leave the package held after a failure (except after a software stop)
         return fail;
       }
+      if (cellStopped("suction is left on"))
+        return 7;
       if (!setSuction(node, cfg, false))
         return 5;
       return plan(createReleaseTask(node, cfg, obj), "release", obj, fail) ? 0 : fail;
@@ -271,6 +333,7 @@ int main(int argc, char** argv)
       const auto off = slotOf(o);
       o.position = { zn.position[0] + off[0], zn.position[1] + off[1], zn.floor_z + o.size[2] / 2.0 + 0.002 };
       o.yaw = 0.0;
+      cfg.objects[obj] = o;  // it lies there now: applyGap() puts it back at this pose for the next pick
       rb3_mtc::cleanScene({ obj }, cfg.attach_link);
       addBoxes({ o }, cfg.world_frame);
     };

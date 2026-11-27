@@ -25,6 +25,7 @@ ros2 service call /conveyor/set_running std_srvs/srv/SetBool "{data: false}"    
 ```
 `scripts/conveyor_node.py` (started with this world) publishes the roller speed on the Gazebo topic `/conveyor/cmd_vel` and `/conveyor/running`; parameter `speed` (m/s, at most 0.5). Simulation only.
 
+- The belt runs only while the cell's software stop says "ok" ([vacuum_mtc.md](vacuum_mtc.md#software-stop-for-the-cell-simulation-only)); it is not an emergency stop.
 - **The end is open:** packages that reach x = +0.70 m fall off. Nothing stops the belt automatically yet.
 - Each command-line `ros2 service call` takes a while, so timing the belt that way moves packages much farther than the intended time suggests.
 - MoveIt still sees the belt as one solid slab (`warehouse_scene.yaml`, unchanged). Package positions in that yaml are the **start** positions: after the belt has moved, `vacuum_mtc` needs the new positions (`overrides:=`). Give each height **2 mm above the resting height**; at exact contact MoveIt reports a collision with the belt (`conveyor_0 colliding`).

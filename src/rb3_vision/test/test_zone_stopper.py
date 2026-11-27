@@ -192,3 +192,18 @@ def test_belt_started_by_hand_during_a_pick_is_a_fault():
     s.set_pick(True)
     assert s.belt_report(True, 10.0) == [('belt', False)] and s.state == 'fault'
     assert s.set_pick(False)[0] is False and s.resume(11.0) == []
+
+
+def test_software_stop_faults_every_active_state_and_only_disable_leaves_it():
+    assert ZoneStopper().software_stop('stopped', 0.0) == []                 # idle: nothing to stop
+    running = ZoneStopper()
+    running.enable(0.0)
+    holding = feed(stopping(), 3.0, lambda t: [box()])
+    holding.set_pick(True)
+    for s in (running, stopping(), holding):
+        assert s.software_stop('stopped', 5.0) == [('belt', False)] and s.state == 'fault'
+        assert 'software stop' in s.reason
+        assert s.resume(6.0) == [] and s.enable(6.0) == [] and s.state == 'fault'
+        reason = s.reason
+        assert s.software_stop('again', 7.0) == [('belt', False)] and s.reason == reason
+        assert s.disable() == [('belt', False)] and s.state == 'idle'

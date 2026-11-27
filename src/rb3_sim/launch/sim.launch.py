@@ -254,7 +254,11 @@ def launch_setup(context):
                                          "interval": float(LaunchConfiguration("interval").perform(context))}]))
     if run["belt"]:  # starts stopped; ros2 service call /conveyor/set_running std_srvs/srv/SetBool "{data: true}"
         actions.append(Node(package="rb3_sim", executable="conveyor_node.py", output="screen",
-                            parameters=[{"use_sim_time": False}]))  # its timer must run before /clock arrives
+                            # its timer must run before /clock arrives
+                            parameters=[{"use_sim_time": False, "require_cell_stop": True}]))
+        # SOFTWARE stop for this cell (/cell/stop); not an emergency stop
+        actions.append(Node(package="rb3_sim", executable="cell_stop.py", output="screen",
+                            parameters=[{"use_sim_time": False}]))
     if run["camera_pose"]:
         actions += camera_nodes(sim_share, run["camera_pose"], float(run["spawn_z"]))
     return actions
