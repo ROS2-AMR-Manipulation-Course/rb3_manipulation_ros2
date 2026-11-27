@@ -28,3 +28,20 @@ box_detector:
       speed_window: 1.0       # s of positions used for the velocity (longer: smoother but slower to react)
       min_speed_span: 0.5     # s of history before velocity_valid
       min_samples: 4
+
+# Stops the belt for a box in the pick zone (pick_zone.launch.py). zone_x_* must equal box_detector's pick_zone.
+pick_zone_stopper:
+  ros__parameters:
+    zone_x_min: -0.25
+    zone_x_max: 0.25
+    target_x: 0.0           # where the box centre should come to rest
+    lead_time: 0.15         # s from a camera image to the belt standing still
+    max_past_target: 0.05
+    settle_wait: 1.0        # s: the speed estimate lags after a stop
+    still_speed: 0.02
+    still_frames: 5
+    still_spread: 0.005
+    settle_timeout: 5.0
+    lost_timeout: 2.0
+    watchdog: 2.0           # real s without tracking messages while the belt may be moving
+    belt_grace: 1.0

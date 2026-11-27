@@ -12,7 +12,7 @@ Goal: from the overhead depth camera, report each box's ID, size, position, angl
 | V1 | Measure still boxes | size within 2 cm, position within 1 cm, angle within 5 deg | done in simulation (see Results) |
 | V2 | Moving warehouse belt | all three sizes move steadily; stop and start work | done in simulation ([warehouse_world.md](warehouse_world.md#conveyor-belt)); V1 tests pass on the rollers |
 | V3 | Tracking IDs and speed | one ID per box while visible; speed within 0.02 m/s | done in simulation (see Results V3) |
-| V4 | Stop in the pick zone, measure again | box stops fully inside; V1 accuracy in 10 runs in a row | not started |
+| V4 | Stop in the pick zone, measure again | box stops fully inside; V1 accuracy in 10 runs in a row | done in simulation (see Results V4) |
 
 Later, separate tasks: pass the measured pose and size to `vacuum_mtc` (add 2 mm clearance above the belt; only part of the belt is in tool-down reach, so check the pick zone); a package pool so new boxes can be picked with suction.
 
@@ -37,6 +37,28 @@ Parameters: `rb3_vision/config/box_detector.yaml`. Measuring: `rb3_vision/rb3_vi
 
 **Tracking:** each box is matched to the nearest track (predicted or last position, within 0.08 m) of similar size (within 0.04 m per side). Velocity is a straight-line fit over the last 1.0 s, so it lags when the belt starts or stops, and `velocity_valid` is false for the first 0.5 s of a track. **While the speed is changing, `velocity_valid` stays true although the value is behind.** A track survives 1.0 s without a detection.
 
+## Stop in the pick zone (V4)
+```bash
+ros2 launch rb3_sim sim.launch.py world:=warehouse          # terminal 1
+ros2 launch rb3_vision pick_zone.launch.py                  # terminal 2: detector + stopper (not box_detector.launch.py as well)
+ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: true}"     # terminal 3: belt starts
+ros2 topic echo /pick_zone/state --qos-durability transient_local
+ros2 topic echo /pick_zone/box --qos-durability transient_local
+ros2 service call /pick_zone/continue std_srvs/srv/Trigger                       # after a held box: run on
+ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: false}"    # stop belt; clears a fault
+```
+Nothing moves until the stopper is enabled. It commands only the conveyor, never a robot.
+
+**It is not a safety function.** If the stopper process dies or hangs, nothing else stops the belt.
+
+How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detector.yaml` under `pick_zone_stopper`):
+1. `running`: takes the foremost box that lies completely inside the zone along x and stops the belt when the box will reach x = 0 (speed x 0.15 s ahead).
+2. `stopping`: ignores readings for 1.0 s (the speed estimate lags), then needs 5 frames in a row below 0.02 m/s with positions within 5 mm.
+3. `holding`: publishes the median measurement of those frames on `/pick_zone/box` if the whole box is inside the zone. `continue` runs on; that box is not stopped again.
+4. `fault` (belt commanded off, stays until disabled): box passed the stop position, lost for 2 s, not still within 5 s, stopped outside the zone, no tracking messages for 2 s while running or stopping, belt reported running after a stop, conveyor command failed, or camera time going backwards.
+
+`/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** It is not yet given to the robot planner.
+
 ## Limits
 - An ID only follows a box while it is visible. After more than 1 s out of sight (or a simulation restart) it gets a new ID; nodes restarting also restart the numbering. Boxes of the same size cannot be recognised again.
 - Two similar boxes closer than the matching distance, boxes moved by hand or by the arm, and speeds above the belt's 0.15 m/s are not tested.
@@ -46,6 +68,26 @@ Parameters: `rb3_vision/config/box_detector.yaml`. Measuring: `rb3_vision/rb3_vi
 - The robot arm over the belt has not been tested: it can hide boxes or be mistaken for one.
 - The pick zone (x -0.25 to 0.25) is a starting value; arm reach for every box pose in it is not checked.
 - Gazebo's camera noise is simple. Accuracy on a real camera needs calibration and its own tests.
+
+## Results (V4)
+All **TESTED** in simulation only.
+
+| Check | Result |
+|---|---|
+| `test_zone_stopper` (made-up data: three sizes, queue, every fault, yaw wrap, yaml matches the detector zone) | 17 of 17 pass |
+| `test_pick_zone_sim`: 10 stops in a row, three sizes, turned boxes, y 0.64 to 0.76; 3 runs of the test (30 stops) | every box completely inside, least margin 40 mm; centre at most 13 mm from the target |
+| published measurement against Gazebo truth (same 30 stops) | position at most 1.7 mm, size 1.2 mm, yaw 0.3 deg (limits 10 mm, 20 mm, 5 deg); box moved at most 0.5 mm in the next 1 s |
+| two boxes in a row with `continue` (3 runs) | both held, in order, different IDs |
+| simulation paused while the belt runs (3 runs) | fault "no camera tracking", belt commanded off, stays off until disabled |
+| full `rb3_vision` suite with the V4 changes (7 tests, includes one more 10-stop run) | 7 of 7 pass; in that run least margin 41 mm, position 1.5 mm, size 1.2 mm, yaw 0.3 deg |
+| manual run in the Gazebo window, default box layout (2026-11-27) | stop, continue, stop, disable without a fault; medium then small held at x +0.010 and -0.007 |
+| arm reach, plan only (fake hardware, `rb3_1200e`, `vacuum_mtc` `pick_place` to the bin, suction off): 39 places = each size at both zone limits and the centre, y 0.64 / 0.70 / 0.76, plus 45 and 90 deg at both limits, y 0.70 | 39 of 39 planned on the first try, 10 solutions each |
+
+The reach check places one box alone on the belt (others moved away) at given positions. It does not show that a pick executes, and does not cover `rb3_1200e_u`, other angles, neighbouring boxes or measured poses from the camera. The check script is not part of the repository.
+
+The pause test shows the command to the conveyor node; a paused belt cannot be seen to stop. The other faults are tested only with made-up data. The first Gazebo run found that the stopper node crashed when logging a fault (rclpy refuses two severities from one line); fixed.
+
+**Not tested:** other belt speeds, touching boxes, the arm over the belt, stopper process dying, real camera or conveyor.
 
 ## Results (V3)
 All **TESTED** in simulation only.
