@@ -4,6 +4,7 @@
 Examples (SIMULATION / FAKE HARDWARE ONLY):
   ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_place target_object:=pkg_l1 use_sim_time:=true
   ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_place_all execute:=true use_sim_time:=true
+  ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_from_vision use_sim_time:=true       # plan only, camera data
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -33,7 +34,7 @@ def launch_setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("task", default_value="pick_place", description="pick_place | pick_place_all"),
+        DeclareLaunchArgument("task", default_value="pick_place", description="pick_place | pick_place_all | pick_from_vision (plan only; needs pick_zone.launch.py)"),
         DeclareLaunchArgument("target_object", default_value="pkg_l1"),
         DeclareLaunchArgument("zone", default_value="", description="A|B|C|D; empty = by package size (small A, medium B, large C)"),
         DeclareLaunchArgument("model_id", default_value="rb3_1200e", choices=["rb3_1200e", "rb3_1200e_u"]),

@@ -24,6 +24,21 @@
     keep_alive: false
     remove_scene_on_exit: true
 
+    vision:                       # task pick_from_vision (plan only): checks on the camera data before it is used
+      frame: link0                # detector frame = MoveIt `world`
+      zone_x_min: -0.25           # as rb3_vision box_detector.yaml pick_zone
+      zone_x_max: 0.25
+      belt_z: 0.55                # belt surface (box_detector.yaml belt.belt_z)
+      belt_y_min: 0.47            # between the guide rails
+      belt_y_max: 0.93
+      bottom_tolerance: 0.02
+      size_tolerance: 0.025       # per side, against the size of the class in the scene file
+      clearance: 0.002            # boxes are put this far above the belt in the planning scene
+      same_box_position: 0.01     # the held box in the live frames against its held measurement
+      same_box_size: 0.015
+      max_age: 1.0                # s (node clock: use_sim_time in Gazebo)
+      min_frames: 5
+      timeout: 10.0               # real s to wait for the camera data
     grasp:
       z_offset: 0.004             # cup faces hover this far above the top face (suction attaches within 15 mm)
       approach_min: 0.04

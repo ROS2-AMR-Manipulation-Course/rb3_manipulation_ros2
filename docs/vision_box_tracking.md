@@ -60,6 +60,17 @@ How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detect
 `/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** It is not yet given to the robot planner.
 
 ## Limits
+- **Boxes near the belt ends are reported wrongly.** The camera image ends before the searched area (x = ±0.70) for tall boxes, and the detector's edge check only looks at the searched area. Large box (0.35 m long, true positions checked, Gazebo, 2026-11-27):
+
+  | true centre x | true outer edge | reported outer edge | reported as |
+  |---|---|---|---|
+  | +0.450 | 0.625 | 0.626 | `large` (correct) |
+  | +0.500 | 0.675 | 0.654 | `large`, 16 mm too short |
+  | +0.550 | 0.725 | 0.655 | `unknown`, 65 mm too short |
+  | +0.649 | 0.824 | 0.686 | `unknown`, 140 mm too short, 60 mm too narrow |
+  | -0.649 | -0.824 | -0.687 | `unknown`, cut off in the same way |
+
+  In one other run a box at about +0.65 was not reported at all. **Do not treat the area near the belt ends as empty.** Not fixed yet.
 - An ID only follows a box while it is visible. After more than 1 s out of sight (or a simulation restart) it gets a new ID; nodes restarting also restart the numbering. Boxes of the same size cannot be recognised again.
 - Two similar boxes closer than the matching distance, boxes moved by hand or by the arm, and speeds above the belt's 0.15 m/s are not tested.
 - Boxes need a flat top and a gap between them (3 cm tested on generated images). Touching or stacked boxes are not handled: they may be rejected or measured wrongly.

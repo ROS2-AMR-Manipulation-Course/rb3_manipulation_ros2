@@ -1,0 +1,195 @@
+"""V5a: vacuum pick-and-place PLANNED from camera measurements, Gazebo warehouse (headless) + move_group + pick-zone
+stopper. 10 boxes are brought into the zone by the belt and planned; the data the planner used is compared with
+Gazebo's truth (which the planner never sees). Nothing is executed: the arm must not move. SIMULATION ONLY."""
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+os.environ.setdefault("GZ_PARTITION", f"rb3_visionplan_test_{os.getpid()}")
+
+import launch
+import launch_testing.actions
+import pytest
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+from std_srvs.srv import SetBool
+
+# the Gazebo helpers of the V4 test (rb3_vision source tree, next to this package)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rb3_vision", "test"))
+import test_pick_zone_sim as zone_test  # noqa: E402
+from test_box_detector_sim import BOXES, SIZES  # noqa: E402
+
+
+@pytest.mark.launch_test
+def generate_test_description():
+    def include(package, name, **arguments):
+        path = os.path.join(get_package_share_directory(package), "launch", name)
+        return IncludeLaunchDescription(PythonLaunchDescriptionSource(path), launch_arguments=arguments.items())
+
+    return launch.LaunchDescription([
+        include("rb3_moveit_config", "sim_moveit.launch.py", world="warehouse", tool="vacuum", suction="true",
+                rviz="false", headless="true"),
+        include("rb3_vision", "pick_zone.launch.py"),
+        launch_testing.actions.ReadyToTest()])
+
+
+def run_mtc(*args):
+    r = subprocess.run(["ros2", "launch", "rb3_mtc", "vacuum_mtc.launch.py", "task:=pick_from_vision",
+                        "use_sim_time:=true", *args], capture_output=True, text=True, timeout=400)
+    return r.stdout + r.stderr
+
+
+def parsed(out, label):
+    found = {}
+    pattern = (label + r" (vision_\d+) class=(\w+) position=\(([^)]*)\) size=\(([^)]*)\) yaw=(\S+)")
+    for name, kind, position, size, yaw in re.findall(pattern, out):
+        found[name] = (kind, [float(v) for v in position.split(",")], [float(v) for v in size.split(",")], float(yaw))
+    return found
+
+
+class TestVacuumVisionPlan(zone_test.TestPickZone):
+    """Reuses the stopper helpers of the V4 test; its own tests are removed below."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.joints, cls.vacuum = [], []
+        cls.node.create_subscription(JointState, "/joint_states", cls.joints.append, 10)
+        cls.node.create_subscription(String, "/vacuum/attached", lambda m: cls.vacuum.append(m.data), 10)
+
+    def arm(self):
+        self.spin_sim(0.5)
+        return dict(zip(self.joints[-1].name, self.joints[-1].position))
+
+    def assert_arm_still(self, before):
+        after = self.arm()
+        self.assertLess(max(abs(after[j] - before[j]) for j in before), 0.01, "the arm moved")
+        self.assertFalse(any(self.vacuum), "suction was used")
+
+    def check_used_data(self, name, used, obstacle=False):
+        """What the planner used against Gazebo's truth: V1 limits."""
+        kind, position, size, yaw = used
+        x, y, z, true_yaw = self.truth(name)
+        true_size = SIZES[BOXES[name]]
+        self.assertEqual(kind, BOXES[name])
+        error = math.dist(position, (x, y, z - zone_test.BASE_Z + 0.002))       # planner adds 2 mm clearance
+        size_error = max(abs(a - b) for a, b in zip(size, true_size))
+        period = 90.0 if true_size[0] == true_size[1] else 180.0
+        yaw_error = abs((math.degrees(yaw) - true_yaw + period / 2) % period - period / 2)
+        limit = 0.012 if obstacle else zone_test.POSITION_LIMIT                  # includes the height snap to the belt
+        self.assertLessEqual(error, limit, f"{name}: position used by the planner")
+        self.assertLessEqual(size_error, zone_test.SIZE_LIMIT, f"{name}: size")
+        self.assertLessEqual(yaw_error, zone_test.YAW_LIMIT, f"{name}: yaw")
+        return error, size_error, yaw_error
+
+    def hold(self, name, y, yaw, start, extra=()):
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
+        self.park_all()
+        self.put(name, start, y, yaw)
+        for other in extra:
+            self.put(*other)
+        self.spin_sim(1.5)
+        count = len(self.held)
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=True)).success)
+        return self.wait_held(count)
+
+    def test_01_settings_match_the_detector(self):
+        with open(os.path.join(get_package_share_directory("rb3_mtc"), "config", "vacuum_task.yaml")) as f:
+            vision = yaml.safe_load(f)["/**"]["ros__parameters"]["vision"]
+        with open(os.path.join(get_package_share_directory("rb3_vision"), "config", "box_detector.yaml")) as f:
+            detector = yaml.safe_load(f)["box_detector"]["ros__parameters"]
+        self.assertEqual((vision["zone_x_min"], vision["zone_x_max"]),
+                         (detector["pick_zone"]["x_min"], detector["pick_zone"]["x_max"]))
+        self.assertEqual(vision["belt_z"], detector["belt"]["belt_z"])
+        self.assertEqual(vision["size_tolerance"], detector["class_tolerance"])
+
+    def test_02_not_holding_is_rejected(self):
+        self.spin_until(lambda: self.sim_now() > 0 and self.states and self.joints, 150, "not started")
+        self.spin_sim(5.0)
+        before = self.arm()
+        out = run_mtc()
+        self.assertIn("VISION_REJECTED the stopper is not holding a box (state 'idle')", out)
+        self.assertNotIn("RESULT task=", out)
+        self.assert_arm_still(before)
+
+    def test_03_ten_held_boxes_are_planned_from_camera_data(self):
+        before = self.arm()
+        worst, counts = [0.0, 0.0, 0.0], []
+        for run, (name, y, yaw, start) in enumerate(zone_test.RUNS, 1):
+            self.hold(name, y, yaw, start)
+            out = run_mtc()
+            self.assertNotIn("VISION_REJECTED", out)
+            self.assertNotIn("VISION_PLAN_OUTDATED", out)
+            self.assertNotIn("EXECUTION", out)
+            self.assertNotIn("SUCTION", out)
+            used = parsed(out, "VISION_BOX")
+            self.assertEqual(len(used), 1, out[-3000:])
+            self.assertFalse(parsed(out, "VISION_OBSTACLE"), "only one box is on the belt")
+            errors = self.check_used_data(name, next(iter(used.values())))
+            solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
+            self.assertTrue(solutions and int(solutions[-1]) > 0, f"run {run}: no plan\n{out[-4000:]}")
+            worst = [max(a, b) for a, b in zip(worst, errors)]
+            counts.append(int(solutions[-1]))
+            self.assertEqual(self.states[-1], "holding")
+            print(f"V5a run {run:2d} {name} yaw {yaw:4d} y {y:.2f}: {solutions[-1]} solutions; planner data error "
+                  f"position {errors[0] * 1000:.1f} mm, size {errors[1] * 1000:.1f} mm, yaw {errors[2]:.1f} deg")
+        self.assert_arm_still(before)
+        print(f"V5a 10/10 planned (solutions {min(counts)}..{max(counts)}), arm did not move; worst position "
+              f"{worst[0] * 1000:.1f} mm, size {worst[1] * 1000:.1f} mm, yaw {worst[2]:.1f} deg")
+
+    def test_04_other_boxes_become_obstacles(self):
+        # a medium box in the zone, one box on each side of it on the belt. The belt moves them about 0.30 m. Both must
+        # stay completely visible: near the belt ends the camera image cuts boxes off (docs/vision_box_tracking.md)
+        self.hold("pkg_m1", 0.70, 0, -0.30, extra=[("pkg_s1", -0.58, 0.70, 0), ("pkg_l1", 0.10, 0.70, 0)])
+        for n in ("pkg_s1", "pkg_m1", "pkg_l1"):
+            x = self.truth(n)[0]
+            self.assertLess(abs(x) + SIZES[BOXES[n]][0] / 2, 0.62, f"test setup: {n} is not completely visible")
+            print(f"V5a neighbours setup: {n} true centre x {x:+.3f}, front edge {x + SIZES[BOXES[n]][0] / 2:+.3f}")
+        before = self.arm()
+        out = run_mtc()
+        used, obstacles = parsed(out, "VISION_BOX"), parsed(out, "VISION_OBSTACLE")
+        self.assertEqual(len(used), 1, out[-3000:])
+        self.check_used_data("pkg_m1", next(iter(used.values())))
+        self.assertEqual(len(obstacles), 2, obstacles)
+        for data in obstacles.values():
+            name = "pkg_s1" if data[0] == "small" else "pkg_l1"
+            self.check_used_data(name, data, obstacle=True)
+        solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
+        self.assertTrue(solutions and int(solutions[-1]) > 0, out[-4000:])
+        self.assert_arm_still(before)
+        print(f"V5a neighbours: 2 obstacles from the camera, {solutions[-1]} solutions")
+
+    def test_05_execution_is_refused_and_bad_data_rejected(self):
+        self.hold("pkg_s1", 0.70, 0, -0.45)
+        before = self.arm()
+        out = run_mtc("execute:=true")
+        self.assertIn("only plans for now", out)
+        self.assertNotIn("RESULT task=", out)
+        # the same held box, but rules it cannot meet: it must be rejected, not planned from the scene file
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+            f.write('"/**":\n  ros__parameters:\n    vision:\n      zone_x_min: 0.10\n')
+        out = run_mtc(f"overrides:={f.name}")
+        os.unlink(f.name)
+        self.assertIn("VISION_REJECTED the box is not completely inside the pick zone", out)
+        self.assertNotIn("RESULT task=", out)
+        # the belt moved on: the latched box is old and the state is no longer holding
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
+        out = run_mtc()
+        self.assertIn("VISION_REJECTED the stopper is not holding a box", out)
+        self.assertNotIn("RESULT task=", out)
+        self.assert_arm_still(before)
+        print("V5a refused: execute:=true, box outside the zone rules, state no longer holding")
+
+
+for _inherited in [n for n in dir(zone_test.TestPickZone) if n.startswith("test_")]:
+    if _inherited not in TestVacuumVisionPlan.__dict__:
+        setattr(TestVacuumVisionPlan, _inherited, None)
+del _inherited

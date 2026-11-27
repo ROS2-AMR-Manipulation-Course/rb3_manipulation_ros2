@@ -1,17 +1,23 @@
 // Vacuum pick-and-place in the rb3_sim warehouse cell. SIMULATION / FAKE HARDWARE ONLY (never the real robot).
 // Needs move_group (rb3_moveit_config sim_moveit.launch.py world:=warehouse tool:=vacuum suction:=true, or demo.launch.py tool:=vacuum).
-// Exit code: 0 ok, 2 no solution, 3 configuration error, 4 execution failed, 5 suction failed.
-// task: pick_place (target_object -> its zone, or `zone` A|B|C|D) | pick_place_all (graspable packages in order).
+// Exit code: 0 ok, 2 no solution, 3 configuration error, 4 execution failed, 5 suction failed,
+//            6 camera data rejected or out of date.
+// task: pick_place (target_object -> its zone, or `zone` A|B|C|D) | pick_place_all (graspable packages in order)
+//       | pick_from_vision (PLAN ONLY: the box the pick-zone stopper holds, measured by the camera; docs/vacuum_mtc.md).
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <iostream>
 #include <thread>
 
+#include <moveit/planning_scene_interface/planning_scene_interface.h>
 #include <rclcpp/rclcpp.hpp>
 #include <std_srvs/srv/set_bool.hpp>
 
 #include "rb3_mtc/common/scene_utils.hpp"
 #include "rb3_mtc/vacuum/config.hpp"
 #include "rb3_mtc/vacuum/tasks.hpp"
+#include "rb3_mtc/vacuum/vision_source.hpp"
 
 using namespace rb3_vacuum;
 
@@ -57,6 +63,28 @@ bool setSuction(const rclcpp::Node::SharedPtr& node, const Config& cfg, bool on)
             << std::endl;
   return res->success;
 }
+
+void printBox(const char* label, const Object& o)
+{
+  char s[240];
+  std::snprintf(s, sizeof(s), "%s %s class=%s position=(%.4f, %.4f, %.4f) size=(%.4f, %.4f, %.4f) yaw=%.4f", label,
+                o.name.c_str(), o.kind.c_str(), o.position[0], o.position[1], o.position[2], o.size[0], o.size[1],
+                o.size[2], o.yaw);
+  std::cout << s << std::endl;
+}
+
+// Objects an earlier camera run may have left in the planning scene (it normally removes them itself).
+std::vector<std::string> oldVisionObjects()
+{
+  moveit::planning_interface::PlanningSceneInterface psi;
+  std::vector<std::string> names = psi.getKnownObjectNames();
+  for (const auto& kv : psi.getAttachedObjects())
+    names.push_back(kv.first);
+  names.erase(std::remove_if(names.begin(), names.end(),
+                             [](const std::string& n) { return n.rfind("vision_", 0) != 0; }),
+              names.end());
+  return names;
+}
 }  // namespace
 
 int main(int argc, char** argv)
@@ -72,10 +100,59 @@ int main(int argc, char** argv)
   int rc = 3;
   try
   {
-    const auto cfg = loadConfig(node);
+    auto cfg = loadConfig(node);
     const std::string mode = node->get_parameter("task").as_string();
     const std::string target = node->has_parameter("target_object") ? node->get_parameter("target_object").as_string() : "";
     const std::string zone_arg = node->has_parameter("zone") ? node->get_parameter("zone").as_string() : "";
+
+    // pick_from_vision: the belt packages of the scene file are replaced by what the camera sees; no fall-back.
+    std::unique_ptr<VisionSource> vision;
+    std::vector<std::string> replaced;
+    int vision_id = 0;
+    std::string vision_object;
+    if (mode == "pick_from_vision")
+    {
+      if (cfg.execute)
+        throw std::runtime_error("pick_from_vision only plans for now: execution from camera data is not available");
+      vision = std::make_unique<VisionSource>(node, cfg);
+      const auto seen = vision->read();
+      if (!seen.ok)
+      {
+        std::cout << "VISION_REJECTED " << seen.reason << std::endl;
+        executor.cancel();  // the planning scene has not been touched
+        spinner.join();
+        rclcpp::shutdown();
+        return 6;
+      }
+      vision_object = seen.target.name;
+      vision_id = std::stoi(vision_object.substr(7));
+      printBox("VISION_BOX", seen.target);
+      std::vector<std::string> order;
+      std::map<std::string, Object> objects;
+      for (const auto& n : cfg.object_order)
+      {
+        if (cfg.objects.at(n).graspable)
+          replaced.push_back(n);
+        else
+        {
+          order.push_back(n);
+          objects[n] = cfg.objects.at(n);
+        }
+      }
+      std::vector<Object> from_camera = seen.others;
+      from_camera.push_back(seen.target);
+      for (const auto& o : from_camera)
+      {
+        if (o.name != vision_object)
+          printBox("VISION_OBSTACLE", o);
+        order.push_back(o.name);
+        objects[o.name] = o;
+      }
+      cfg.object_order = order;
+      cfg.objects = objects;
+      for (const auto& n : oldVisionObjects())
+        replaced.push_back(n);
+    }
 
     std::vector<std::string> names;
     std::vector<Box> scene = cfg.obstacles;
@@ -86,7 +163,9 @@ int main(int argc, char** argv)
     }
     for (const auto& b : cfg.obstacles)
       names.push_back(b.name);
-    rb3_mtc::cleanScene(names, cfg.attach_link);
+    auto stale = names;
+    stale.insert(stale.end(), replaced.begin(), replaced.end());
+    rb3_mtc::cleanScene(stale, cfg.attach_link);
     if (!addBoxes(scene, cfg.world_frame))
       throw std::runtime_error("could not add the collision objects to the planning scene");
 
@@ -187,8 +266,17 @@ int main(int argc, char** argv)
         std::cout << (i ? "," : "") << done[i];
       std::cout << "]" << std::endl;
     }
+    else if (mode == "pick_from_vision")
+    {
+      rc = handle(vision_object);
+      if (!vision->stillHolding(vision_id))
+      {
+        std::cout << "VISION_PLAN_OUTDATED the stopper left 'holding' or holds another box" << std::endl;
+        rc = 6;
+      }
+    }
     else
-      throw std::runtime_error("unknown task '" + mode + "' (pick_place|pick_place_all)");
+      throw std::runtime_error("unknown task '" + mode + "' (pick_place|pick_place_all|pick_from_vision)");
 
     if (node->has_parameter("keep_alive") && node->get_parameter("keep_alive").as_bool())
       std::this_thread::sleep_for(std::chrono::hours(24));
