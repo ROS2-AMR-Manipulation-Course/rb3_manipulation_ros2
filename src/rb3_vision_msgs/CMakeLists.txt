@@ -8,7 +8,7 @@ find_package(geometry_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
-  msg/CutOffRegion.msg
+  msg/BeltRegion.msg
   msg/TrackedBox.msg
   msg/TrackedBoxArray.msg
   DEPENDENCIES std_msgs geometry_msgs vision_msgs)

@@ -7,7 +7,8 @@ Publishes (in `target_frame`):
                               results[0].hypothesis: class_id (small/medium/large/unknown), score = rectangle fill
                               (a shape check, not a probability); `id` = tracking ID
   /vision/tracked_boxes       rb3_vision_msgs/TrackedBoxArray  the same boxes with tracking ID, velocity and age, and in
-                              `cut_off` what the camera sees only partly (never listed as a box)
+                              `cut_off` what the camera sees only partly and in `unrecognised` what is not a single box
+                              (neither is ever listed as a box)
   /vision/boxes_in_pick_zone  the same, only boxes lying completely inside the pick zone
   /vision/box_markers         visualization_msgs/MarkerArray
   /vision/debug_image         sensor_msgs/Image  colour image with the measured top faces marked
@@ -16,10 +17,10 @@ import cv2
 import numpy as np
 import rclpy
 import tf2_ros
-from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes_and_cut_off, in_zone
+from rb3_vision.box_geometry import BeltArea, DetectorSettings, analyse_belt, classify, depth_to_points, in_zone
 from rb3_vision.box_tracker import Tracker, TrackerSettings
 from rclpy.node import Node
-from rb3_vision_msgs.msg import CutOffRegion, TrackedBox, TrackedBoxArray
+from rb3_vision_msgs.msg import BeltRegion, TrackedBox, TrackedBoxArray
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
@@ -97,10 +98,10 @@ class BoxDetector(Node):
         self.last = stamp
         k = self.info.k
         points, pixels = depth_to_points(depth_metres(msg), k[0], k[4], k[2], k[5], matrix(transform.transform))
-        boxes, cut_off = find_boxes_and_cut_off(points, pixels, self.area, self.settings, (msg.width, msg.height))
-        self.publish(msg.header.stamp, boxes, self.tracker.update(stamp, boxes), cut_off)
+        boxes, cut_off, unrecognised = analyse_belt(points, pixels, self.area, self.settings, (msg.width, msg.height))
+        self.publish(msg.header.stamp, boxes, self.tracker.update(stamp, boxes), cut_off, unrecognised)
 
-    def publish(self, stamp, boxes, tracks, cut_off):
+    def publish(self, stamp, boxes, tracks, cut_off, unrecognised):
         every, zone, markers, tracked = Detection3DArray(), Detection3DArray(), MarkerArray(), TrackedBoxArray()
         for out in (every, zone, tracked):
             out.header.stamp, out.header.frame_id = stamp, self.frame
@@ -131,8 +132,8 @@ class BoxDetector(Node):
             if inside:
                 zone.detections.append(d)
             markers.markers.extend(self.markers(every.header, i, d, name, track, inside))
-        tracked.cut_off = [CutOffRegion(x_min=c.x_min, x_max=c.x_max, y_min=c.y_min, y_max=c.y_max, z_max=c.z_max)
-                           for c in cut_off]
+        tracked.cut_off, tracked.unrecognised = ([BeltRegion(**vars(r)) for r in found]
+                                                 for found in (cut_off, unrecognised))
         self.pub.publish(every)
         self.pub_zone.publish(zone)
         self.pub_tracks.publish(tracked)

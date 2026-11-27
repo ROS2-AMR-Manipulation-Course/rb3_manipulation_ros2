@@ -34,7 +34,7 @@ rb3_manipulation_ws/
 ├── src/rb3_gripper/          PLACEHOLDER parallel gripper (xacro, controller config)
 ├── src/rb3_moveit_config/    MoveIt 2 config (SRDF, limits, launch for fake and Gazebo)
 ├── src/rb3_mtc/              MoveIt Task Constructor tasks: gripper pick-and-place and vacuum pick-and-place
-├── src/rb3_vision/           box measuring and tracking on the conveyor from the depth camera, stopping the simulated belt for a box in the pick zone, simulated camera launch (tested in simulation only)
+├── src/rb3_vision/           box measuring and tracking on the conveyor from the depth camera, stopping the simulated belt for a box in the pick zone (the vacuum arm can pick it in Gazebo, see docs/vacuum_mtc.md), simulated camera launch (tested in simulation only)
 ├── src/rb3_vision_msgs/      messages for tracked boxes
 ├── src/rb3_aruco/            ArUco marker detector for camera-based picking in simulation
 ├── src/rb3_hardware/         hardware interface with safety changes; needs the rbpodo SDK, never run on a robot

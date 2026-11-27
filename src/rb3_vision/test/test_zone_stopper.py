@@ -170,3 +170,25 @@ def test_yaml_zone_matches_the_detector_and_lists_every_setting():
     stopper = config['pick_zone_stopper']['ros__parameters']
     assert (stopper['zone_x_min'], stopper['zone_x_max']) == (zone['x_min'], zone['x_max'])
     assert set(stopper) == set(StopperSettings.__dataclass_fields__)
+
+
+def test_pick_lock_blocks_continue_until_released_or_disabled():
+    s = ZoneStopper()
+    assert s.set_pick(True)[0] is False and s.set_pick(False)[0] is False     # nothing held
+    s = feed(stopping(), 3.0, lambda t: [box()])
+    assert s.state == 'holding'
+    assert s.set_pick(False)[0] is False                                     # nothing to finish
+    assert s.set_pick(True)[0] is True and s.set_pick(True)[0] is False       # one pick at a time
+    assert s.resume(4.0) == [] and s.state == 'holding'
+    assert s.set_pick(False)[0] is True
+    assert s.resume(4.1) == [('belt', True)]
+    s = feed(stopping(), 3.0, lambda t: [box()])
+    s.set_pick(True)
+    assert s.disable() == [('belt', False)] and s.pick_active is False        # a failed pick is cleared this way
+
+
+def test_belt_started_by_hand_during_a_pick_is_a_fault():
+    s = feed(stopping(), 3.0, lambda t: [box()])
+    s.set_pick(True)
+    assert s.belt_report(True, 10.0) == [('belt', False)] and s.state == 'fault'
+    assert s.set_pick(False)[0] is False and s.resume(11.0) == []

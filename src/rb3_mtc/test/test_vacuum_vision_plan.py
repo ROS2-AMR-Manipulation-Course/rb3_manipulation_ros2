@@ -49,7 +49,7 @@ def run_mtc(*args):
 
 def parsed(out, label):
     found = {}
-    pattern = (label + r" (vision_\d+) class=(\w+) position=\(([^)]*)\) size=\(([^)]*)\) yaw=(\S+)")
+    pattern = (label + r" (vision_\w+) class=(\w+) position=\(([^)]*)\) size=\(([^)]*)\) yaw=(\S+)")
     for name, kind, position, size, yaw in re.findall(pattern, out):
         found[name] = (kind, [float(v) for v in position.split(",")], [float(v) for v in size.split(",")], float(yaw))
     return found
@@ -58,6 +58,15 @@ def parsed(out, label):
 def parsed_blocks(out):
     pattern = r"VISION_BLOCKED (vision_end_\w+) class=blocked position=\(([^)]*)\) size=\(([^)]*)\)"
     return {n: ([float(v) for v in p.split(",")], [float(v) for v in s.split(",")]) for n, p, s in re.findall(pattern, out)}
+
+
+def parsed_blocks_of(out, tag, name=r"vision_\w+"):
+    pattern = tag + " (" + name + r") class=blocked position=\(([^)]*)\) size=\(([^)]*)\)"
+    return {n: ([float(v) for v in p.split(",")], [float(v) for v in s.split(",")]) for n, p, s in re.findall(pattern, out)}
+
+
+def parsed_regions(out):
+    return parsed_blocks_of(out, "VISION_BLOCKED", r"vision_region_\d+")
 
 
 class TestVacuumVisionPlan(zone_test.TestPickZone):
@@ -114,6 +123,10 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
         self.assertEqual((vision["zone_x_min"], vision["zone_x_max"]),
                          (detector["pick_zone"]["x_min"], detector["pick_zone"]["x_max"]))
         self.assertEqual(vision["belt_z"], detector["belt"]["belt_z"])
+        with open(os.path.join(get_package_share_directory("rb3_sim"), "worlds", "warehouse_sorting.sdf")) as f:
+            pose = re.search(r'<link name="camera_link"><pose>([^<]*)</pose>', f.read()).group(1).split()
+        self.assertEqual([vision["camera_x"], vision["camera_y"]], [float(pose[0]), float(pose[1])])
+        self.assertAlmostEqual(vision["camera_z"], float(pose[2]) - zone_test.BASE_Z, places=6)
         self.assertEqual(vision["size_tolerance"], detector["class_tolerance"])
 
     def test_02_not_holding_is_rejected(self):
@@ -211,12 +224,97 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
             print(f"V5a2 large box x {tx:+.3f} yaw {yaw:2d}: {how}; {solutions[-1]} solutions")
         self.assert_arm_still(before)
 
+    def uncovered(self, out, name):
+        """Share of this box (Gazebo truth; sampled, 12 mm in from its sides and below its top) that lies in NO obstacle
+        given to the planner: measured boxes, unrecognised and hidden-space blocks."""
+        x, y, z, yaw = self.truth(name)
+        size = SIZES[BOXES[name]]
+        a = math.radians(yaw)
+        shapes = [(p, s, 0.0) for p, s in parsed_blocks_of(out, "VISION_BLOCKED").values()]
+        shapes += [(d[1], d[2], d[3]) for tag in ("VISION_OBSTACLE", "VISION_HIDDEN") for d in parsed(out, tag).values()]
+
+        def inside(px, py, pz):
+            for position, extent, turn in shapes:
+                dx, dy = px - position[0], py - position[1]
+                if (abs(math.cos(turn) * dx + math.sin(turn) * dy) <= extent[0] / 2
+                        and abs(-math.sin(turn) * dx + math.cos(turn) * dy) <= extent[1] / 2
+                        and abs(pz - position[2]) <= extent[2] / 2):
+                    return True
+            return False
+
+        hu, hv = size[0] / 2 - 0.012, size[1] / 2 - 0.012
+        low = z - zone_test.BASE_Z - size[2] / 2 + 0.012
+        samples = [(x + math.cos(a) * u - math.sin(a) * v, y + math.sin(a) * u + math.cos(a) * v, low + w)
+                   for u in (hu * (i / 7 - 1) for i in range(15)) for v in (hv * (i / 7 - 1) for i in range(15))
+                   for w in ((size[2] - 0.024) * i / 6 for i in range(7))]
+        return sum(not inside(*p) for p in samples) / len(samples)
+
+    def test_04c_stacked_and_touching_boxes_are_covered(self):
+        self.hold("pkg_s1", 0.70, 0, -0.45)
+        before = self.arm()
+        out = run_mtc()
+        self.assertFalse(parsed_regions(out), "a single box must not give unrecognised objects")
+        cases = {
+            "small stacked on large": [("pkg_l1", 0.35, 0.75 + 0.125 + 0.002), ("pkg_s2", 0.37, 0.75 + 0.25 + 0.077)],
+            "small touching large": [("pkg_l1", 0.30, 0.75 + 0.125 + 0.002), ("pkg_s2", 0.5505, 0.75 + 0.077)]}
+        for label, layout in cases.items():
+            for i, name in enumerate(("pkg_l1", "pkg_s2", "pkg_m1")):
+                zone_test.set_pose(name, 3.0 + 0.8 * i, 3.0, 0.2)
+            self.spin_sim(1.0)
+            for name, x, z in layout:
+                zone_test.set_pose(name, x, 0.70, z)
+                self.spin_sim(0.5)
+            self.spin_sim(2.0)
+            for name, x, z in layout:                       # test setup: still where they were put
+                self.assertLess(math.dist(self.truth(name)[:3], (x, 0.70, z)), 0.012, f"{label}: {name} moved")
+            out = run_mtc()
+            self.assertNotIn("VISION_REJECTED", out)
+            for name, _, _ in layout:
+                missing = self.uncovered(out, name)
+                self.assertEqual(missing, 0, f"{label}: {missing:.1%} of {name} is in no obstacle\n{out[-4000:]}")
+            regions = parsed_regions(out)
+            solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
+            self.assertTrue(solutions and int(solutions[-1]) > 0, out[-4000:])
+            print(f"V5b {label}: both fully inside obstacles ({len(regions)} unrecognised region(s), "
+                  f"{len(parsed(out, 'VISION_OBSTACLE'))} measured obstacle(s)); {solutions[-1]} solutions")
+        self.assert_arm_still(before)
+
+    def test_04d_spacing_next_to_the_held_box(self):
+        """A lower box 2 cm beside the held large box is partly hidden behind it: refused. 10 cm beside it: planned,
+        and the whole neighbour lies inside the obstacles."""
+        self.hold("pkg_l1", 0.70, 0, -0.45)
+        before = self.arm()
+        for gap, allowed in ((0.02, False), (0.10, True)):
+            zone_test.set_pose("pkg_s2", 3.0, 3.0, 0.2)
+            self.spin_sim(1.0)
+            x = self.truth("pkg_l1")[0] + 0.35 / 2 + gap + 0.15 / 2
+            zone_test.set_pose("pkg_s2", x, 0.70, 0.75 + 0.077)
+            self.spin_sim(2.5)
+            self.assertLess(abs(self.truth("pkg_s2")[0] - x), 0.012, "setup: the neighbour moved")
+            out = run_mtc()
+            if not allowed:
+                reason = re.search(r"VISION_REJECTED (.*)", out)
+                self.assertTrue(reason, out[-4000:])
+                self.assertRegex(reason.group(1), "strip the held box hides|unrecognised is at the held box")
+                self.assertNotIn("RESULT task=", out)
+                print(f"V5b spacing {gap * 100:.0f} cm: refused ({reason.group(1)[:90]})")
+            else:
+                self.assertNotIn("VISION_REJECTED", out)
+                solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
+                self.assertTrue(solutions and int(solutions[-1]) > 0, out[-4000:])
+                self.assertEqual(self.uncovered(out, "pkg_s2"), 0, out[-4000:])
+                print(f"V5b spacing {gap * 100:.0f} cm: planned ({solutions[-1]} solutions), neighbour inside obstacles")
+        self.assert_arm_still(before)
+
     def test_05_execution_is_refused_and_bad_data_rejected(self):
         self.hold("pkg_s1", 0.70, 0, -0.45)
         before = self.arm()
-        out = run_mtc("execute:=true")
-        self.assertIn("only plans for now", out)
-        self.assertNotIn("RESULT task=", out)
+        # execution is only allowed with simulated time AND suction (this plan-only test never lets it execute)
+        for guard in (["execute:=true", "suction:=false"], ["execute:=true", "use_sim_time:=false"]):
+            out = run_mtc(*guard)
+            self.assertIn("executes in simulation only", out, guard)
+            self.assertNotIn("RESULT task=", out)
+            self.assertNotIn("EXECUTION", out)
         # the same held box, but rules it cannot meet: it must be rejected, not planned from the scene file
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
             f.write('"/**":\n  ros__parameters:\n    vision:\n      zone_x_min: 0.10\n')
@@ -230,7 +328,7 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
         self.assertIn("VISION_REJECTED the stopper is not holding a box", out)
         self.assertNotIn("RESULT task=", out)
         self.assert_arm_still(before)
-        print("V5a refused: execute:=true, box outside the zone rules, state no longer holding")
+        print("V5a refused: execution without sim time or suction, box outside the zone rules, state no longer holding")
 
 
 for _inherited in [n for n in dir(zone_test.TestPickZone) if n.startswith("test_")]:

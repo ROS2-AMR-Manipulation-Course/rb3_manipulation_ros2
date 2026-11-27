@@ -29,7 +29,7 @@ RViz: add the MarkerArray `/vision/box_markers` and the Image `/vision/debug_ima
 | Topic | Content |
 |---|---|
 | `/vision/boxes` | `vision_msgs/Detection3DArray` in `link0`: `bbox` centre, yaw, size (x = longer side, y = shorter, z = height); class in `results[0]`; `score` is the rectangle fill (shape check, not a probability); `id` = tracking ID |
-| `/vision/tracked_boxes` | `rb3_vision_msgs/TrackedBoxArray`: `track_id`, the detection, `velocity` (m/s in `link0`), `velocity_valid`, `age` (s), `in_pick_zone`; only boxes seen in this image. `cut_off`: bounds of partly seen objects |
+| `/vision/tracked_boxes` | `rb3_vision_msgs/TrackedBoxArray`: `track_id`, the detection, `velocity` (m/s in `link0`), `velocity_valid`, `age` (s), `in_pick_zone`; only boxes seen in this image. `cut_off`: bounds of partly seen objects; `unrecognised`: bounds of other things that are not one box |
 | `/vision/boxes_in_pick_zone` | same, only boxes completely inside the pick zone |
 | `/vision/box_markers`, `/vision/debug_image` | for viewing |
 
@@ -57,23 +57,31 @@ How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detect
 3. `holding`: publishes the median measurement of those frames on `/pick_zone/box` if the whole box is inside the zone. `continue` runs on; that box is not stopped again.
 4. `fault` (belt commanded off, stays until disabled): box passed the stop position, lost for 2 s, not still within 5 s, stopped outside the zone, no tracking messages for 2 s while running or stopping, belt reported running after a stop, conveyor command failed, or camera time going backwards.
 
-`/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** It is not yet given to the robot planner.
+`/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** The vacuum planner uses it (`pick_from_vision`).
 
 ## Limits
 - **Near the belt ends the camera sees tall boxes only partly** (a 0.25 m tall box is completely visible up to |x| = 0.653). Since V5a-2 such objects are not listed as boxes any more; their visible bounds are published as `cut_off` (see below). Before that, a large box there was reported up to 140 mm too short, or once not at all.
-- **`cut_off` only covers what is cut off.** A completely visible group that fails the box checks (touching or stacked boxes, other shapes, fewer than 600 points) is in **neither** list. Groups under 30 points, things higher than 0.40 m or lower than 0.04 m, and, within 12 mm of the side limits, lower than 0.075 m, are ignored. **An empty result does not prove that the belt is empty.**
+- **Three lists, but still not everything:** every group of at least 30 points is a box, `cut_off` or `unrecognised`. Smaller groups, things higher than 0.40 m or lower than 0.04 m, anything lower than 0.075 m within 12 mm of the side limits, and **whatever is hidden from the camera** are in none. **An empty result does not prove that the belt is empty.**
 - A real depth camera often has no depth along an image edge. The image-border test needs depth values there: **check this before using a real camera.**
 - An ID only follows a box while it is visible. After more than 1 s out of sight (or a simulation restart) it gets a new ID; nodes restarting also restart the numbering. Boxes of the same size cannot be recognised again.
 - Two similar boxes closer than the matching distance, boxes moved by hand or by the arm, and speeds above the belt's 0.15 m/s are not tested.
-- Boxes need a flat top and a gap between them (3 cm tested on generated images). Touching or stacked boxes are not handled: they may be rejected or measured wrongly.
+- A box needs a flat top and some distance to its neighbours to be measured (3 cm tested on generated images; in one Gazebo test setup, 0.9 cm to a box turned 45 deg gave `unrecognised`, likely the two joined). Touching or stacked boxes may be `unrecognised`, or measured with an unknown size.
+- **A tall box hides part of what is behind it** (seen from the camera). A lower box there is measured too small or not at all, with no sign in the messages. In Gazebo about 4 cm of a small box beside a large one was missing. The planner blocks or refuses for this ([vacuum_mtc.md](vacuum_mtc.md)); other users of these topics must handle it themselves.
 - Boxes cut off by the ends of the searched area are skipped, including any within 1 cm of an end. Measurement noise makes a box close to that limit appear in some frames and not others (seen in Gazebo at 4 mm inside it: 8 of 20 frames). V3 tracking must allow for this.
 - A square box has the same shape every 90 deg; a rectangular one every 180 deg.
 - The robot arm over the belt has not been tested: it can hide boxes or be mistaken for one.
 - The pick zone (x -0.25 to 0.25) is a starting value; arm reach for every box pose in it is not checked.
 - Gazebo's camera noise is simple. Accuracy on a real camera needs calibration and its own tests.
 
+## Unrecognised objects (V5b)
+`unrecognised` lists groups that are seen completely but are not one flat-topped box: too few points, an uneven or badly filled top, or **many points outside the measured top face** (more than 30 and 0.5 % of the group, farther than 15 mm). The last check matters: a small box stacked on a large one was reported before as one narrow, tall box, and the large one disappeared.
+
+The stopper also has a pick lock (`/pick_zone/set_pick_active`, std_srvs/SetBool, used by `pick_from_vision`): while `holding`, `true` makes `continue` fail until `false` or until the stopper is disabled.
+
+All of `rb3_vision` (7 tests) passed with these changes (Gazebo, 2026-11-27); not tested with a real camera.
+
 ## Cut-off objects and guide rails (V5a-2)
-`/vision/tracked_boxes` has a second list, `cut_off` (`rb3_vision_msgs/CutOffRegion`: x/y bounds and top of the **visible** points). A group is cut off when a point is within 3 pixels of the image border (exact test, all points), or when it reaches the end of the searched area (|x| > 0.69; the outermost 0.5 % of points on each side are not counted, because single depth outliers reached 16 mm past a box). It may reach farther out than reported; towards the middle it ends at the bounds. The other box topics only list complete boxes.
+`/vision/tracked_boxes` has a second list, `cut_off` (`rb3_vision_msgs/BeltRegion`, called `CutOffRegion` before V5b: x/y bounds and top of the **visible** points). A group is cut off when a point is within 3 pixels of the image border (exact test, all points), or when it reaches the end of the searched area (|x| > 0.69; the outermost 0.5 % of points on each side are not counted, because single depth outliers reached 16 mm past a box). It may reach farther out than reported; towards the middle it ends at the bounds. The other box topics only list complete boxes.
 
 The guide rail tops are 0.04 m above the belt, the same as `min_height`. Depth noise put rail points into the area (Gazebo: up to 6 mm inside, 66 mm high). As cut-off objects, or joined to a nearby box, they caused false blocks and made a box disappear. So points lower than `belt.rail_height` (0.075 m) within `belt.rail_band` (0.012 m) of the side limits are ignored. The made-up test images had no rails before; they do now.
 

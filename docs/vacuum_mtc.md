@@ -34,41 +34,59 @@ Restart the simulation between execute runs (the packages end up in the bins). `
 `sim_moveit.launch.py` opens RViz by default (`rviz:=false` to skip it). Pass `tool:=vacuum` and `suction:=true`: its default tool is `two_finger`, and the warehouse preset starts without suction.
 Use the same `model_id` in both terminals.
 
-## Plan from camera measurements (`task:=pick_from_vision`, stage V5a: PLAN ONLY)
-Plans the pick of the box that the pick-zone stopper is holding ([vision_box_tracking.md](vision_box_tracking.md)). **`execute:=true` is refused.** It only listens to the camera and stopper topics; it commands neither belt nor arm.
+## Pick from camera measurements (`task:=pick_from_vision`, V5a plan, V5b execute)
+Picks the box that the pick-zone stopper is holding ([vision_box_tracking.md](vision_box_tracking.md)). Plan only by default. **`execute:=true` works only with `use_sim_time:=true` and `suction:=true`.** That guards against a mistake; it is not a safety function. Never use it with a real robot.
 
-> The planning scene shows only what the camera reports. **It is not proof that the belt is empty elsewhere** (limits in [vision_box_tracking.md](vision_box_tracking.md)).
+> The planning scene shows only what the camera reports, plus the blocks below. **It is not proof that the rest of the cell is empty** (limits in [vision_box_tracking.md](vision_box_tracking.md)).
 
 ```bash
 ros2 launch rb3_moveit_config sim_moveit.launch.py world:=warehouse tool:=vacuum suction:=true rviz:=false   # terminal 1
 ros2 launch rb3_vision pick_zone.launch.py                                                                   # terminal 2
 ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: true}"      # terminal 3; wait for state "holding"
-ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_from_vision use_sim_time:=true
+ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_from_vision use_sim_time:=true                 # plan only
+ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_from_vision use_sim_time:=true execute:=true   # Gazebo: pick it
+ros2 service call /pick_zone/continue std_srvs/srv/Trigger                        # after VISION_PICK_DONE: run on
 ```
-- **Used only if** (otherwise `VISION_REJECTED reason`, node exit code 6, planning scene untouched, no fall-back to the scene file): state `holding`; class small/medium/large (`unknown`: stop and wait for the operator); size within 25 mm of the class; whole box inside the zone and between the rails; standing on the belt; 5 camera frames newer than the held measurement, the newest at most 1 s old, each showing that box unmoved.
-- **Planning scene:** the belt packages of the scene file are removed. The held box (`vision_<id>`) and every other box in those frames are added with measured size and pose, 2 mm above the belt. The static cell and pallet boxes still come from the scene file.
-- **Belt ends (V5a-2):** two blocks (`vision_end_neg`, `vision_end_pos`) are always added: between the rails, as tall as the tallest known box (+1 cm or what was seen), from |x| = 0.65 (the camera cannot see a tall box completely beyond 0.653) to 0.92 (a box hanging over the belt end). When the camera reports a cut-off object in any of the frames, that end's block starts 1 cm inside its visible inner edge. If a block reaches the held box, the data is rejected. The fixed blocks alone cover only what cannot be fully seen: **the part of a box that reaches farther in is covered only because the detector reports it.**
-- Output: `VISION_BOX`, `VISION_OBSTACLE`, `VISION_BLOCKED`, then the usual `RESULT task=full`. `VISION_PLAN_OUTDATED` (exit 6) if the stopper left `holding` while planning.
-- Settings: `config/vacuum_task.yaml`, `vision:`. Checks: `src/vacuum/vision_input.cpp`; subscriptions: `src/vacuum/vision_source.cpp`. `ros2 launch` itself exits 0 whatever the node returns.
-- Not a safety function. A plan is not proof that the pick can be executed.
+- **Used only if** (otherwise `VISION_REJECTED reason`, exit code 6, planning scene untouched, no fall-back to the scene file): state `holding`; class small/medium/large (`unknown`: stop and wait for the operator); size within 25 mm of the class; whole box inside the zone and between the rails; standing on the belt; 5 camera frames newer than the held measurement, the newest at most 1 s old, each showing that box unmoved; no cut-off or unrecognised object at the held box; **nothing visible in or near the strip the held box hides** (below).
+- **Planning scene:** the belt packages of the scene file are removed. The held box (`vision_<id>`) and every other measured box are added with measured size and pose, 2 mm above the belt. The static cell and pallet boxes still come from the scene file.
+- **Belt ends (V5a-2):** two blocks (`vision_end_neg`, `vision_end_pos`), between the rails, as tall as the tallest known box (+1 cm or what was seen), from |x| = 0.65 to 0.92. A cut-off object makes that end's block start 1 cm inside its visible inner edge. A block that reaches the held box rejects the data.
+- **Unrecognised objects (V5b):** each becomes a block (`vision_region_<n>`) around its visible points, 1 cm larger.
+- **Hidden space (V5b):** every measured or unrecognised object hides the space behind it, seen from the camera. That space is blocked (`vision_shadow_<n>`, as tall as the object, in the object's own angle, starting 5 mm from its sides). The camera position is a setting (`vision.camera_*`, checked against the simulated world by a test). **With a real camera it must be measured; a wrong value puts the blocks in the wrong place.**
+- **Next to the held box (V5b):** it gets no hidden-space blocks (they walled it in: the large box could not be carried away). Instead the pick is rejected when any visible object reaches the strip it hides, plus 1 cm. For a large box this strip is about 4.6 cm beside it when centred, up to about 6.6 cm at the zone limit; move the neighbour away. A box of a known size cannot lie in that strip completely unseen. **A small unknown object completely inside it is missed.**
+- **Belt lock (V5b):** before moving, the program locks the held belt (`/pick_zone/set_pick_active`): `continue` is refused. It unlocks only after a delivery (`VISION_PICK_DONE`; the belt stays stopped until `continue`). After a failure (`VISION_PICK_FAILED`) it stays locked until the stopper is disabled; check the arm and the box first.
+- **State checks (V5b):** before each of the three motions and before suction on, the stopper must still hold the same box and must not have left `holding` (`VISION_ABORT` otherwise). **A motion that is already running is not stopped**, and the lock does not stop a belt started by other means (the stopper then goes to `fault` and commands it off).
+- **Speed (V5b):** this task uses 0.15 of the velocity and acceleration limits (`vision.velocity_scale`, `vision.acceleration_scale`); the other tasks stay at 0.2.
+- Output: `VISION_BOX`, `VISION_OBSTACLE`, `VISION_BLOCKED`, `VISION_HIDDEN`, then `RESULT` / `EXECUTION` / `SUCTION` lines. `VISION_PLAN_OUTDATED` (plan only, exit 6) if the stopper left `holding` while planning. `ros2 launch` itself exits 0 whatever the node returns.
+- **Bins are not seen by the camera**, and each run starts counting bin slots again. A second camera pick of the same size is planned to the same place in the bin, **where the first box may still lie. Empty the bin first.** The test moves each delivered box away. This must be solved before a continuous cycle (V5c).
+- Settings: `config/vacuum_task.yaml`, `vision:`. Checks: `src/vacuum/vision_input.cpp`; subscriptions and lock: `src/vacuum/vision_source.cpp`.
+- **Not a safety function.**
 
-### Results (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27, V5a-2, two full runs in a row)
+### Results (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27, V5b)
 | Check | Result |
 |---|---|
-| `test_vision_input` (made-up data: accepted case, every rejection, end blocks) | pass |
-| 10 boxes stopped by the belt, planned from camera data | 20 of 20 planned, 10 solutions each; arm did not move, no suction; empty-end blocks start at 0.65 |
-| data the planner used against Gazebo truth (same runs) | position at most 1.8 mm, size 1.3 mm, yaw 0.7 deg |
-| one completely visible box on each side of the held one | both added as obstacles, plan found |
-| large box across the visible limit, 7 poses at both ends (x +-0.50 to +-0.649, yaw 0 / 40 / 70) | covered by the end block every time; it starts 16 to 23 mm inside the box's true inner edge; plan found (14 of 14) |
-| `execute:=true`; zone rule that the held box cannot meet; state no longer `holding` | refused or rejected, nothing planned |
-| `test_vacuum_plan`, `test_scene_utils`, all of `rb3_vision` (7 tests) | pass in both runs |
+| `test_vision_input` (made-up data: accepted case, rejections, end/region/hidden blocks, spacing next to the held box; hidden blocks compared with calculated sight lines for 6 box poses) | 18 of 18 pass |
+| planning: 10 held boxes; other boxes; cut-off boxes at both ends; stacked and touching boxes fully inside obstacles; 2 cm beside a held large box refused, 10 cm planned; guards for `execute` | pass (`test_vacuum_vision_plan`; arm did not move) |
+| data the planner used against Gazebo truth (10 held boxes, same run) | position at most 1.5 mm, size 1.3 mm, yaw 0.6 deg |
+| **10 executed picks in a row, three sizes, two full runs** | **20 of 20 delivered** completely inside the bin of their size (Gazebo truth); belt not reported running during any pick; no path tolerance error; 37 to 45 s per pick |
+| second box on the belt (picks 2, 3, 7 of each run) | moved less than 5 mm |
+| `continue` during a pick | refused |
+| stopper disabled during the first motion | that motion finished, suction stayed off, nothing more moved |
+| suction service missing | pick failed, belt stayed locked until disable |
+| `test_vacuum_plan`, `test_scene_utils` | pass |
+| fresh build from empty folders (`--packages-up-to rb3_mtc rb3_vision`, 10 packages) | builds |
 
-The first V5a-2 run failed two vision-related checks (a box missing, a block too large) because of the guide-rail noise and the depth outliers described in [vision_box_tracking.md](vision_box_tracking.md).
+**`pick_place_all` (no camera; shares `node.cpp`) is not reliable**, with or without V5b. Executed in headless Gazebo, `rb3_1200e`: with the V5b code 4 of 4 placed in 2 of 3 runs; with the previous commit (`be2a7fa`) in 1 of 2 runs. In both failed runs suction did not reach `pkg_s2` (16 mm in the V5b run, 27 mm in the other; limit 15). In the `be2a7fa` failure `pkg_s2` ended 23 mm from where it started, at the same start pose as in the good runs; what moved it, and when, is not known (its pose was not recorded in the V5b failure). Too few runs to compare how often it happens. Not fixed.
 
-**Not tested:** execution, a cut-off object that reaches the held box in Gazebo (made-up data only), the other rejection reasons in Gazebo, `rb3_1200e_u`, the camera's view with the arm over the belt. The gripper MTC tests were not rerun.
+**Failures on the way (all in simulation):**
+- At speed 0.2, one run stopped at pick 6: the base joint lagged 0.104 rad (limit 0.100). The other run at 0.2 passed that pick. No such error in the two runs at 0.15. **Two runs do not prove it cannot happen** (about the same error was seen before with other tasks). The limit was not changed.
+- At 0.2, another run was refused at pick 7: the test had placed the second box 0.9 cm from the turned held box (calculation error in the test; now 3.9 cm).
+- With hidden-space blocks around the held box too, the large box got no plan and the medium box one.
+- Before the hidden-space blocks, a large box hid about 4 cm of a lower box beside it, so that obstacle was too small (this also applied to V5a).
+
+**Not tested:** `rb3_1200e_u`, the real robot or camera, picking while another box is closer than the test distances, the camera's view with the arm over the belt during a motion (the data is read once, before the arm moves), an unrecognised object during an executed pick, a stopper process that dies during a pick. The gripper MTC tests were not rerun.
 
 ## Files
-`config/vacuum_task.yaml` (all distances, speeds 0.2 of the limits, slots), scene from `rb3_sim/config/warehouse_scene.yaml` (generated by
+`config/vacuum_task.yaml` (all distances, speeds 0.2 of the limits, 0.15 for camera picks, slots), scene from `rb3_sim/config/warehouse_scene.yaml` (generated by
 `rb3_sim/scripts/make_warehouse_world.py --scene-yaml`; MoveIt `world` frame = link0, i.e. Gazebo z minus the 0.20 m pedestal),
 Paths are relative to `src/rb3_mtc`: `src/vacuum/tasks.cpp` (stages), `src/vacuum/node.cpp` (scene, execution, suction calls),
 `launch/vacuum_mtc.launch.py`.

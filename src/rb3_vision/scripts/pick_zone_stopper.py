@@ -6,6 +6,8 @@ nothing stops the belt.
   ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: true}"   # start the belt and watch for boxes
   ros2 service call /pick_zone/continue std_srvs/srv/Trigger                     # after a held box: run on
   ros2 service call /pick_zone/set_enabled std_srvs/srv/SetBool "{data: false}"  # stop the belt (also clears a fault)
+/pick_zone/set_pick_active (std_srvs/SetBool) is used by the picking program: true locks the held belt (continue is
+refused), false after a successful pick releases it. After a failed pick only disable removes the lock.
 
 Publishes (latched): /pick_zone/state (std_msgs/String: "idle", "running", "stopping", "holding", "fault: reason") and
 /pick_zone/box (rb3_vision_msgs/TrackedBox: the measurement of the box now being held).
@@ -42,6 +44,7 @@ class PickZoneStopper(Node):
         self.create_subscription(Bool, '/conveyor/running', self.on_belt, 10)
         self.create_service(SetBool, '/pick_zone/set_enabled', self.on_enable)
         self.create_service(Trigger, '/pick_zone/continue', self.on_continue)
+        self.create_service(SetBool, '/pick_zone/set_pick_active', self.on_pick)
         # a steady clock: the watchdog must work although simulation time can stand still or jump
         self.create_timer(0.2, self.on_tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.show()
@@ -79,8 +82,16 @@ class PickZoneStopper(Node):
         if self.stopper.state != 'holding':
             response.success, response.message = False, f'no held box (state {self.stopper.state})'
             return response
+        if self.stopper.pick_active:
+            response.success, response.message = False, 'a pick is in progress (or failed: disable to clear)'
+            return response
         self.act(self.stopper.resume(time.monotonic()))
         response.success, response.message = True, 'running'
+        return response
+
+    def on_pick(self, request, response):
+        response.success, response.message = self.stopper.set_pick(request.data)
+        self.get_logger().info(f'pick lock {"on" if request.data else "off"}: {response.message}')
         return response
 
     def act(self, actions):

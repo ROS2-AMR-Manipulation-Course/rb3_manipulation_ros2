@@ -3,7 +3,8 @@
 // Exit code: 0 ok, 2 no solution, 3 configuration error, 4 execution failed, 5 suction failed,
 //            6 camera data rejected or out of date.
 // task: pick_place (target_object -> its zone, or `zone` A|B|C|D) | pick_place_all (graspable packages in order)
-//       | pick_from_vision (PLAN ONLY: the box the pick-zone stopper holds, measured by the camera; docs/vacuum_mtc.md).
+//       | pick_from_vision (the box the pick-zone stopper holds, measured by the camera; execute:=true is allowed in
+//         simulation only: use_sim_time and suction must be on; docs/vacuum_mtc.md).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -112,9 +113,21 @@ int main(int argc, char** argv)
     std::string vision_object;
     if (mode == "pick_from_vision")
     {
-      if (cfg.execute)
-        throw std::runtime_error("pick_from_vision only plans for now: execution from camera data is not available");
+      // a guard against running this on hardware by mistake, not a safety function
+      if (cfg.execute && !(node->get_parameter("use_sim_time").as_bool() && cfg.suction))
+        throw std::runtime_error("pick_from_vision executes in simulation only: use_sim_time:=true and suction:=true");
       vision = std::make_unique<VisionSource>(node, cfg);
+      // camera picks move more slowly than the other tasks (config vacuum_task.yaml vision section)
+      for (const auto& [name, scale] : { std::make_pair("vision.velocity_scale", &cfg.velocity_scale),
+                                         std::make_pair("vision.acceleration_scale", &cfg.acceleration_scale) })
+      {
+        const double value = node->get_parameter(name).as_double();
+        if (!(value > 0.0 && value <= *scale))  // never faster than the general setting
+          throw std::runtime_error(std::string(name) + " must be above 0 and not above the general setting");
+        *scale = value;
+      }
+      std::cout << "VISION_SPEED velocity_scale=" << cfg.velocity_scale << " acceleration_scale=" << cfg.acceleration_scale
+                << std::endl;
       const auto seen = vision->read();
       if (!seen.ok)
       {
@@ -141,8 +154,11 @@ int main(int argc, char** argv)
       }
       for (const auto& o : seen.blocked)
         printBox("VISION_BLOCKED", o);
+      for (const auto& o : seen.hidden)
+        printBox("VISION_HIDDEN", o);
       std::vector<Object> from_camera = seen.others;
       from_camera.insert(from_camera.end(), seen.blocked.begin(), seen.blocked.end());
+      from_camera.insert(from_camera.end(), seen.hidden.begin(), seen.hidden.end());
       from_camera.push_back(seen.target);
       for (const auto& o : from_camera)
       {
@@ -174,6 +190,15 @@ int main(int argc, char** argv)
 
     auto zoneFor = [&](const Object& o) { return zone_arg.empty() ? cfg.zone_of_kind.at(o.kind) : zone_arg; };
 
+    // Camera picks: nothing moves and suction stays off once the stopper has left "holding". Checked between the motions
+    // only: a motion already running is not interrupted.
+    auto mayMove = [&](const std::string& next) {
+      if (!vision || vision->stillHolding(vision_id))
+        return true;
+      std::cout << "VISION_ABORT before " << next << ": the stopper left 'holding' or holds another box" << std::endl;
+      return false;
+    };
+
     auto plan = [&](TaskPtr task, const std::string& label, const std::string& obj, int& fail_rc) -> bool {
       task->setTimeout(cfg.timeout);
       task->enableIntrospection(true);
@@ -191,6 +216,11 @@ int main(int argc, char** argv)
       std::cout << "BEST_COST " << task->solutions().front()->cost() << std::endl;
       if (!cfg.execute)
         return true;
+      if (!mayMove(label))
+      {
+        fail_rc = 6;
+        return false;
+      }
       const auto exec = task->execute(*task->solutions().front());
       std::cout << "EXECUTION task=" << label << " error_code=" << exec.val << std::endl;
       if (exec.val != moveit::core::MoveItErrorCode::SUCCESS)
@@ -217,6 +247,8 @@ int main(int argc, char** argv)
         return plan(createFullTask(node, cfg, obj, z, off), "full", obj, fail) ? 0 : fail;
       if (!plan(createGraspTask(node, cfg, obj), "grasp", obj, fail))
         return fail;
+      if (!mayMove("suction on"))
+        return 6;
       if (!setSuction(node, cfg, true))
       {
         setSuction(node, cfg, false);
@@ -271,11 +303,32 @@ int main(int argc, char** argv)
     }
     else if (mode == "pick_from_vision")
     {
-      rc = handle(vision_object);
-      if (!vision->stillHolding(vision_id))
+      std::string message;
+      if (cfg.execute && !vision->setPickActive(true, message))
       {
-        std::cout << "VISION_PLAN_OUTDATED the stopper left 'holding' or holds another box" << std::endl;
+        std::cout << "VISION_REJECTED could not lock the belt: " << message << std::endl;
         rc = 6;
+      }
+      else
+      {
+        rc = handle(vision_object);
+        if (rc == 0 && !vision->stillHolding(vision_id))
+        {
+          std::cout << (cfg.execute ? "VISION_ABORT" : "VISION_PLAN_OUTDATED")
+                    << " the stopper left 'holding' or holds another box" << std::endl;
+          rc = 6;
+        }
+        if (cfg.execute && rc == 0 && !vision->setPickActive(false, message))
+        {
+          std::cout << "VISION_ABORT could not release the belt lock: " << message << std::endl;
+          rc = 6;
+        }
+        if (cfg.execute && rc == 0)
+          std::cout << "VISION_PICK_DONE " << vision_object << " delivered; belt unlocked (the belt stays stopped until "
+                    << "/pick_zone/continue)" << std::endl;
+        else if (cfg.execute)
+          std::cout << "VISION_PICK_FAILED rc=" << rc << ": the belt stays locked. Check the arm and the box, then disable "
+                    << "the stopper" << std::endl;
       }
     }
     else

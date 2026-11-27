@@ -10,6 +10,7 @@
 #include <rb3_vision_msgs/msg/tracked_box.hpp>
 #include <rb3_vision_msgs/msg/tracked_box_array.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
 namespace rb3_vacuum
 {
@@ -42,6 +43,8 @@ struct VisionSource::Impl
   std::optional<std::string> state;
   std::optional<VisionBox> held;
   std::deque<VisionFrame> frames;  // only frames newer than the held measurement, received while holding
+  bool accepted{ false }, lost{ false };  // after accepted data: has the state ever left "holding"?
+  rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr lock_client;
 
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr state_sub;
   rclcpp::Subscription<rb3_vision_msgs::msg::TrackedBox>::SharedPtr held_sub;
@@ -72,6 +75,8 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
   s.rules.end_visible_x = number("end_visible_x");
   s.rules.end_outer_x = number("end_outer_x");
   s.rules.cut_off_margin = number("cut_off_margin");
+  s.rules.camera = { number("camera_x"), number("camera_y"), number("camera_z") };
+  s.rules.shadow_gap = number("shadow_gap");
   s.rules.min_frames = static_cast<int>(node->get_parameter("vision.min_frames").as_int());
   s.timeout = number("timeout");
   for (const auto& kv : cfg.objects)
@@ -83,7 +88,10 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
       "/pick_zone/state", latched, [&s](const std_msgs::msg::String& m) {
         std::lock_guard<std::mutex> lock(s.mutex);
         if (m.data != "holding")
+        {
           s.frames.clear();
+          s.lost = s.lost || s.accepted;
+        }
         s.state = m.data;
       });
   s.held_sub = node->create_subscription<rb3_vision_msgs::msg::TrackedBox>(
@@ -91,7 +99,9 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
         std::lock_guard<std::mutex> lock(s.mutex);
         s.held = convert(m);
         s.frames.clear();
+        s.lost = s.lost || s.accepted;
       });
+  s.lock_client = node->create_client<std_srvs::srv::SetBool>("/pick_zone/set_pick_active");
   s.frame_sub = node->create_subscription<rb3_vision_msgs::msg::TrackedBoxArray>(
       "/vision/tracked_boxes", 10, [&s](const rb3_vision_msgs::msg::TrackedBoxArray& m) {
         std::lock_guard<std::mutex> lock(s.mutex);
@@ -103,6 +113,8 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
           f.boxes.push_back(convert(item));
         for (const auto& c : m.cut_off)
           f.cut_off.push_back({ c.x_min, c.x_max, c.y_min, c.y_max, c.z_max });
+        for (const auto& c : m.unrecognised)
+          f.unrecognised.push_back({ c.x_min, c.x_max, c.y_min, c.y_max, c.z_max });
         s.frames.push_back(f);
         while (static_cast<int>(s.frames.size()) > s.rules.min_frames)
           s.frames.pop_front();
@@ -128,13 +140,38 @@ VisionDecision VisionSource::read()
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   std::lock_guard<std::mutex> lock(s.mutex);
-  return checkVision(s.rules, s.nominal, s.state.value_or("no state received"), s.held ? &*s.held : nullptr,
-                     { s.frames.begin(), s.frames.end() }, s.node->now().seconds());
+  const auto decision = checkVision(s.rules, s.nominal, s.state.value_or("no state received"),
+                                    s.held ? &*s.held : nullptr, { s.frames.begin(), s.frames.end() },
+                                    s.node->now().seconds());
+  s.accepted = decision.ok;
+  s.lost = false;
+  return decision;
 }
 
 bool VisionSource::stillHolding(int id)
 {
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  return impl_->state && *impl_->state == "holding" && impl_->held && impl_->held->id == id;
+  return !impl_->lost && impl_->state && *impl_->state == "holding" && impl_->held && impl_->held->id == id;
+}
+
+bool VisionSource::setPickActive(bool active, std::string& message)
+{
+  auto& client = impl_->lock_client;
+  if (!client->wait_for_service(std::chrono::seconds(5)))
+  {
+    message = "no service /pick_zone/set_pick_active";
+    return false;
+  }
+  auto request = std::make_shared<std_srvs::srv::SetBool::Request>();
+  request->data = active;
+  auto future = client->async_send_request(request);
+  if (future.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+  {
+    message = "no answer from /pick_zone/set_pick_active";
+    return false;
+  }
+  const auto response = future.get();
+  message = response->message;
+  return response->success;
 }
 }  // namespace rb3_vacuum

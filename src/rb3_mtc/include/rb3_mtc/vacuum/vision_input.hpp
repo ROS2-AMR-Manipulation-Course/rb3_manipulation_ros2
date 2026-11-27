@@ -20,8 +20,8 @@ struct VisionBox
   bool in_pick_zone{ false };
 };
 
-// Visible bounds of something the camera sees only partly (it is not in `boxes`).
-struct VisionCutOff
+// Visible bounds of something that is not in `boxes`: seen only partly, or not a single box.
+struct VisionRegion
 {
   double x_min{ 0.0 }, x_max{ 0.0 }, y_min{ 0.0 }, y_max{ 0.0 }, z_max{ 0.0 };
 };
@@ -30,7 +30,8 @@ struct VisionFrame
 {
   double stamp{ 0.0 };
   std::vector<VisionBox> boxes;
-  std::vector<VisionCutOff> cut_off;
+  std::vector<VisionRegion> cut_off;
+  std::vector<VisionRegion> unrecognised;
 };
 
 struct VisionRules
@@ -49,6 +50,11 @@ struct VisionRules
   // blocked, up to end_outer_x (a box may hang over the belt end). A cut-off object extends its end's block inwards.
   double end_visible_x{ 0.65 }, end_outer_x{ 0.92 };
   double cut_off_margin{ 0.01 };
+  // Where the camera is. Whatever is visible hides the space behind it (seen from here). Behind the other objects that
+  // space is blocked, starting shadow_gap away from their sides. Behind the held box it is not blocked (the blocks
+  // would wall the box in); instead the pick is rejected when anything visible reaches it (+ cut_off_margin).
+  std::array<double, 3> camera{ 0.0, 0.70, 1.75 };
+  double shadow_gap{ 0.005 };
 };
 
 struct VisionDecision
@@ -57,8 +63,17 @@ struct VisionDecision
   std::string reason;                   // why it was rejected
   Object target;                        // name vision_<id>
   std::vector<Object> others;           // every other box seen in the frames: obstacles only
-  std::vector<Object> blocked;          // two blocks over the belt ends (vision_end_neg, vision_end_pos): obstacles only
+  // obstacles only: two blocks over the belt ends (vision_end_neg, vision_end_pos), then one per unrecognised object
+  // (vision_region_<n>, kind "blocked" like the ends)
+  std::vector<Object> blocked;
+  // obstacles only: the space the camera cannot see behind each visible object except the held box
+  // (vision_shadow_<n>, kind "blocked")
+  std::vector<Object> hidden;
 };
+
+// The space the camera cannot see behind a visible object (position x, y; size; yaw; it stands on the belt), as up to
+// four blocks in the object's own frame, starting `gap` from its sides. The object must be lower than the camera.
+std::vector<Object> hiddenSpace(const VisionRules& rules, const Object& visible, double gap);
 
 // `nominal`: class -> size (length, width, height). `frames`: recent consecutive detector frames, oldest first, all taken
 // while the state was "holding" and the arm had not started to move. `now`: current time on the frames' clock.

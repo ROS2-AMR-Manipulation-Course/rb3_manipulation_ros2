@@ -244,3 +244,205 @@ TEST(VisionInput, cutOffReachingTheHeldBoxOrInvalidIsRejected)
   nan.frames[0].cut_off.push_back({ 0.5, std::numeric_limits<double>::quiet_NaN(), 0.58, 0.82, 0.80 });
   expectRejected(nan.run(), "invalid cut-off");
 }
+
+TEST(VisionInput, unrecognisedObjectsBecomeBlocksOnePerObject)
+{
+  Case c;
+  for (auto& f : c.frames)  // the same object in every frame, jittering a little, and a second one
+  {
+    const double j = 0.001 * (f.stamp - 10.0);
+    f.unrecognised.push_back({ -0.50 - j, -0.35, 0.60, 0.80, 0.95 });
+  }
+  c.frames[3].unrecognised.push_back({ 0.30, 0.45, 0.55, 0.70, 0.70 });
+  const auto d = c.run();
+  ASSERT_TRUE(d.ok) << d.reason;
+  ASSERT_EQ(d.blocked.size(), 4u);  // two ends + two objects
+  const auto& a = d.blocked[2];
+  const auto& b = d.blocked[3];
+  EXPECT_EQ(a.name.rfind("vision_region_", 0), 0u);
+  const auto& left = a.position[0] < 0 ? a : b;
+  EXPECT_LE(left.position[0] - left.size[0] / 2.0, -0.51);
+  EXPECT_GE(left.position[0] + left.size[0] / 2.0, -0.34 - 1e-9);
+  EXPECT_NEAR(topOf(left), 0.96, 1e-9);
+  EXPECT_NEAR(left.position[2] - left.size[2] / 2.0, 0.552, 1e-9);
+  EXPECT_NEAR(left.size[1], 0.22, 1e-9);
+}
+
+TEST(VisionInput, unrecognisedAtTheHeldBoxOrInvalidIsRejected)
+{
+  // the held medium box at (0.01, 0.70) covers x -0.12 to 0.14, y 0.59 to 0.81
+  Case touching;
+  touching.frames[4].unrecognised.push_back({ 0.145, 0.30, 0.65, 0.75, 0.70 });
+  expectRejected(touching.run(), "unrecognised is at the held box");
+  Case beside_in_y;  // overlaps in x only: not at the box
+  beside_in_y.frames[0].unrecognised.push_back({ 0.0, 0.10, 0.88, 0.92, 0.70 });
+  EXPECT_TRUE(beside_in_y.run().ok);
+  Case nan;
+  nan.frames[0].unrecognised.push_back({ 0.4, 0.5, std::numeric_limits<double>::quiet_NaN(), 0.8, 0.7 });
+  expectRejected(nan.run(), "invalid unrecognised");
+}
+
+namespace
+{
+// Is the point inside one of the blocks (their own yaw)?
+bool inside(const std::vector<Object>& blocks, double x, double y, double z)
+{
+  for (const auto& o : blocks)
+  {
+    const double c = std::cos(o.yaw), s = std::sin(o.yaw), dx = x - o.position[0], dy = y - o.position[1];
+    if (std::abs(c * dx + s * dy) <= o.size[0] / 2.0 + 1e-9 && std::abs(-s * dx + c * dy) <= o.size[1] / 2.0 + 1e-9 &&
+        std::abs(z - o.position[2]) <= o.size[2] / 2.0 + 1e-9)
+      return true;
+  }
+  return false;
+}
+
+// Does the line from the camera to the point pass through the solid box? (slab method in the box's own frame)
+bool hiddenBy(const VisionRules& r, const Object& box, double x, double y, double z)
+{
+  const double c = std::cos(box.yaw), s = std::sin(box.yaw);
+  auto local = [&](double px, double py, double pz) {
+    const double dx = px - box.position[0], dy = py - box.position[1];
+    return std::array<double, 3>{ c * dx + s * dy, -s * dx + c * dy, pz - box.position[2] };
+  };
+  const auto from = local(r.camera[0], r.camera[1], r.camera[2]);
+  const auto to = local(x, y, z);
+  double enter = 0.0, leave = 1.0;
+  for (int i = 0; i < 3; ++i)
+  {
+    const double d = to[i] - from[i], half = box.size[i] / 2.0;
+    if (std::abs(d) < 1e-12)
+    {
+      if (std::abs(from[i]) > half)
+        return false;
+      continue;
+    }
+    const double t0 = (-half - from[i]) / d, t1 = (half - from[i]) / d;
+    enter = std::max(enter, std::min(t0, t1));
+    leave = std::min(leave, std::max(t0, t1));
+  }
+  return enter < leave;
+}
+}  // namespace
+
+// Compared with ray tracing: every point near a box that the box hides from the camera lies in a hidden-space block,
+// except within shadow_gap of the box's sides. Boxes at both ends, off-centre, rotated, and straight below the camera.
+TEST(VisionInput, everythingABoxHidesIsBlocked)
+{
+  const double poses[][4] = { { 0.01, 0.70, 0.1, 2 },  { 0.40, 0.70, 0.0, 2 },   { -0.40, 0.76, 0.8, 0 },
+                              { 0.30, 0.62, -1.2, 1 }, { -0.05, 0.74, 1.57, 1 }, { 0.50, 0.80, 0.5, 2 } };
+  const char* kinds[] = { "small", "medium", "large" };
+  for (const auto& pose : poses)
+  {
+    const VisionRules rules;
+    Object box;
+    box.size = NOMINAL.at(kinds[static_cast<int>(pose[3])]);
+    box.position = { pose[0], pose[1], rules.belt_z + rules.clearance + box.size[2] / 2.0 };
+    box.yaw = pose[2];
+    const auto blocks = hiddenSpace(rules, box, rules.shadow_gap);
+    Object grown = box;  // the allowed gap (plus a hair for the sampling)
+    grown.size[0] += 2 * rules.shadow_gap + 1e-3;
+    grown.size[1] += 2 * rules.shadow_gap + 1e-3;
+    int hidden = 0, missed = 0;
+    for (double x = pose[0] - 0.40; x <= pose[0] + 0.40; x += 0.008)
+      for (double y = pose[1] - 0.32; y <= pose[1] + 0.32; y += 0.008)
+        for (double h = 0.005; h < box.size[2]; h += 0.02)
+        {
+          const double z = rules.belt_z + rules.clearance + h;
+          if (inside({ grown }, x, y, z) || !hiddenBy(rules, box, x, y, z))
+            continue;
+          ++hidden;
+          missed += inside(blocks, x, y, z) ? 0 : 1;
+        }
+    EXPECT_EQ(missed, 0) << "box at x " << pose[0] << " y " << pose[1] << " yaw " << pose[2] << ": " << hidden;
+    EXPECT_GT(hidden, 20) << pose[0];
+  }
+}
+
+TEST(VisionInput, hiddenBlocksDoNotCutIntoTheObjectAndCoverTheMeasuredCase)
+{
+  // the Gazebo case: a large box at x 0.30 hides the near 5 cm of a small box that starts 3 cm beside it
+  Case c;
+  c.setHeld(makeBox(7, -0.05, 10.0));  // clear of the large box
+  auto large = makeBox(3, 0.30, 0.0, "large");
+  large.yaw = 0.0;
+  for (auto& f : c.frames)
+  {
+    large.stamp = f.stamp;
+    f.boxes.push_back(large);
+  }
+  const auto d = c.run();
+  ASSERT_TRUE(d.ok) << d.reason;
+  for (double x = 0.481; x < 0.525; x += 0.005)
+    EXPECT_TRUE(inside(d.hidden, x, 0.70, 0.552 + 0.14)) << x;
+  std::vector<Object> boxes = d.others;
+  boxes.push_back(d.target);
+  for (const auto& box : boxes)  // its own corners and centre stay free (blocks of far-apart objects cannot reach them)
+    for (const double u : { -0.5, 0.0, 0.5 })
+      for (const double v : { -0.5, 0.0, 0.5 })
+      {
+        const double cs = std::cos(box.yaw), sn = std::sin(box.yaw), a = u * box.size[0], b = v * box.size[1];
+        EXPECT_FALSE(inside(d.hidden, box.position[0] + cs * a - sn * b, box.position[1] + sn * a + cs * b,
+                            box.position[2]))
+            << box.name << " " << u << " " << v;
+      }
+}
+
+TEST(VisionInput, unrecognisedObjectsHideSpaceTooAndTooTallOnesAreRejected)
+{
+  Case c;
+  c.frames[0].unrecognised.push_back({ 0.30, 0.45, 0.60, 0.80, 0.95 });  // 40 cm tall
+  const auto d = c.run();
+  ASSERT_TRUE(d.ok) << d.reason;
+  EXPECT_TRUE(inside(d.hidden, 0.60, 0.70, 0.60));  // 0.45 * 1.2 / 0.8 = 0.675
+  c.frames[0].unrecognised[0].z_max = 1.73;
+  expectRejected(c.run(), "reaches up to the camera");
+}
+
+namespace
+{
+// The held box (large, at x, unrotated) and a second box; `gap` is the free space between their sides along x.
+Case besideTheHeldBox(double x, double gap, int side, const std::string& kind = "small")
+{
+  Case c;
+  auto held = makeBox(7, x, 10.0, "large");
+  held.yaw = 0.0;
+  c.setHeld(held);
+  auto other = makeBox(3, x + side * (0.175 + gap + NOMINAL.at(kind)[0] / 2.0), 0.0, kind);
+  other.yaw = 0.0;
+  for (auto& f : c.frames)
+  {
+    other.stamp = f.stamp;
+    f.boxes.push_back(other);
+  }
+  return c;
+}
+}  // namespace
+
+// The held large box at x 0 hides 4.6 cm beside it (0.175 * (1.2/0.95 - 1)); with the 1 cm margin: refused up to 5.6 cm.
+// At x 0.07 its far side hides 0.245 * 0.263 = 6.4 cm (7.4 cm with the margin).
+TEST(VisionInput, aNeighbourReachingTheStripHiddenByTheHeldBoxIsRejected)
+{
+  for (const int side : { -1, 1 })
+  {
+    for (const double gap : { 0.0, 0.02, 0.05 })
+      expectRejected(besideTheHeldBox(0.0, gap, side).run(), "the strip the held box hides");
+    for (const double gap : { 0.062, 0.10 })
+    {
+      const auto d = besideTheHeldBox(0.0, gap, side).run();
+      EXPECT_TRUE(d.ok) << side << " " << gap << " " << d.reason;
+    }
+  }
+  expectRejected(besideTheHeldBox(0.07, 0.068, 1).run(), "the strip the held box hides");
+  EXPECT_TRUE(besideTheHeldBox(0.07, 0.080, 1).run().ok);
+  EXPECT_TRUE(besideTheHeldBox(0.07, 0.062, -1).run().ok);  // its near side hides less: 0.105 * 0.263 = 2.8 cm
+}
+
+TEST(VisionInput, theHeldBoxGetsNoBlocksAndUnrecognisedOrCutOffThingsCountToo)
+{
+  EXPECT_TRUE(Case().run().ok);
+  EXPECT_TRUE(Case().run().hidden.empty());  // only the held box is visible
+  Case odd;  // held medium covers x -0.115..0.135; 2 cm beside it, inside the strip
+  odd.frames[2].unrecognised.push_back({ 0.157, 0.30, 0.65, 0.75, 0.70 });
+  expectRejected(odd.run(), "the strip the held box hides");
+}

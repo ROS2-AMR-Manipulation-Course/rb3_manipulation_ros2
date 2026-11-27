@@ -40,6 +40,12 @@
       end_visible_x: 0.65         # belt ends: blocked from |x| = this outwards (camera at 1.75 m, tallest box 0.25 m:
       end_outer_x: 0.92           #   completely visible only to 0.653) ... up to here (a box hanging over the end)
       cut_off_margin: 0.01        # added around what is seen of a cut-off object
+      camera_x: 0.0               # camera position (as the simulated one: rb3_sim presets, link0 frame); each visible
+      camera_y: 0.70              #   object hides the space behind it from here, and that space is blocked
+      camera_z: 1.75              #   (behind the held box instead: the pick is rejected if anything visible reaches that)
+      shadow_gap: 0.005           # a hidden-space block starts this far from the visible object's side
+      velocity_scale: 0.15        # pick_from_vision only (never above the general 0.2): at 0.2 the base joint passed the
+      acceleration_scale: 0.15    #   0.1 rad path tolerance of the Gazebo controller once
       min_frames: 5
       timeout: 10.0               # real s to wait for the camera data
     grasp:

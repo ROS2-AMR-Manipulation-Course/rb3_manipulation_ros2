@@ -1,6 +1,9 @@
 """Decides when to stop the conveyor so a tracked box ends up in the pick zone, waits for it to be still and measures it.
 Plain Python (no ROS). NOT a safety function.
 
+While holding, a pick can lock the belt (set_pick): continue is then refused until the pick releases the lock; only
+disable removes the lock of a pick that never does (it failed: check the cell first).
+
 states   idle      does nothing (the belt may be used by hand)
          running   belt commanded on, waiting for a box to reach the stop position
          stopping  belt commanded off, waiting for the box to be still
@@ -65,6 +68,7 @@ class ZoneStopper:
         self._clear()
 
     def _clear(self):
+        self.pick_active = False
         self.served, self.approaching = set(), set()
         self.target, self.samples = None, []
         self.stamp = self.stop_stamp = self.seen_stamp = None
@@ -88,12 +92,26 @@ class ZoneStopper:
         return [('belt', True)]
 
     def disable(self):
+        self.pick_active = False
         self._to('idle')
         return [('belt', False)]
 
+    def set_pick(self, active):
+        """Locks (True) or releases (False) the held belt for one pick. Returns (success, message)."""
+        if active:
+            if self.state != 'holding':
+                return False, f'no held box (state {self.state})'
+            if self.pick_active:
+                return False, 'a pick is already in progress'
+        else:
+            if self.state != 'holding' or not self.pick_active:
+                return False, f'no pick to finish (state {self.state})'
+        self.pick_active = active
+        return True, 'belt locked for the pick' if active else 'pick finished, belt unlocked'
+
     def resume(self, now):
-        """Continue after a held box (it is not stopped again)."""
-        if self.state != 'holding':
+        """Continue after a held box (it is not stopped again). Refused while a pick is in progress."""
+        if self.state != 'holding' or self.pick_active:
             return []
         self.served.add(self.target)
         self.target, self.samples, self.last_frame = None, [], now

@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 import pytest
-from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes, find_boxes_and_cut_off, in_zone
+from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes, analyse_belt, in_zone
 
 W, H = 848, 480
 FX = FY = W / 2 / math.tan(1.2043 / 2)
@@ -109,7 +109,8 @@ def test_box_cut_off_at_the_end_of_the_area_is_skipped():
 
 
 def test_l_shaped_group_is_not_reported_as_one_box():
-    assert detect([(0.0, 0.66, 0.0, 0.36, 0.10, 0.15), (-0.13, 0.80, 0.0, 0.10, 0.18, 0.15)]) == []
+    boxes, cut, odd = detect_three([(0.0, 0.66, 0.0, 0.36, 0.10, 0.15), (-0.13, 0.80, 0.0, 0.10, 0.18, 0.15)])
+    assert boxes == [] and cut == [] and len(odd) == 1 and covers(odd[0], -0.18, 0.18, 0.61, 0.89)
 
 
 def test_pick_zone_needs_the_whole_box():
@@ -119,7 +120,12 @@ def test_pick_zone_needs_the_whole_box():
 
 def detect_all(boxes, **kwargs):
     points, pixels = depth_to_points(render(boxes, **kwargs), FX, FY, CX, CY, camera_transform())
-    return find_boxes_and_cut_off(points, pixels, AREA, image_size=(W, H))
+    return analyse_belt(points, pixels, AREA, image_size=(W, H))[:2]
+
+
+def detect_three(boxes, **kwargs):
+    points, pixels = depth_to_points(render(boxes, **kwargs), FX, FY, CX, CY, camera_transform())
+    return analyse_belt(points, pixels, AREA, image_size=(W, H))
 
 
 @pytest.mark.parametrize('side', [1, -1])
@@ -153,7 +159,7 @@ def test_a_cut_off_box_does_not_hide_a_complete_one():
 
 
 def test_empty_belt_has_nothing_cut_off():
-    assert detect_all([]) == ([], [])
+    assert detect_three([]) == ([], [], [])
 
 
 @pytest.mark.parametrize('side', [1, -1])
@@ -172,7 +178,7 @@ RAILS = (((0.0, 0.46, AREA.belt_z + 0.02), (1.4, 0.02, 0.04)), ((0.0, 0.94, AREA
 
 def test_guide_rails_give_no_cut_off_objects():
     for seed in range(20):
-        assert detect_all([], extra=RAILS, seed=seed) == ([], []), seed
+        assert detect_three([], extra=RAILS, seed=seed) == ([], [], []), seed
 
 
 @pytest.mark.parametrize('side', [1, -1])
@@ -203,9 +209,59 @@ def test_a_few_stray_points_past_the_area_end_do_not_cut_a_box_off(side):
     stray = np.repeat(points[first:first + 1], len(reach), axis=0)
     stray[:, 0] = side * reach
     both = (np.vstack((points, stray)), np.vstack((pixels, np.repeat(pixels[first:first + 1], len(reach), axis=0))))
-    boxes, cut = find_boxes_and_cut_off(*both, AREA, image_size=(W, H))
+    boxes, cut = analyse_belt(*both, AREA, image_size=(W, H))[:2]
     assert len(boxes) == 1 and not cut, (boxes, cut)
     check(boxes[0], true)
     # without the outlier removal (as before the fix) the same points do cut the box off
-    boxes, cut = find_boxes_and_cut_off(*both, AREA, DetectorSettings(trim_percent=0.0), image_size=(W, H))
+    boxes, cut = analyse_belt(*both, AREA, DetectorSettings(trim_percent=0.0), image_size=(W, H))[:2]
     assert not boxes and len(cut) == 1
+
+
+LARGE_BOX = (0.0, 0.70, 0.0, 0.35, 0.25, 0.25)
+
+
+def covers(region, x0, x1, y0, y1, slack=0.012):
+    return (region.x_min <= x0 + slack and region.x_max >= x1 - slack
+            and region.y_min <= y0 + slack and region.y_max >= y1 - slack)
+
+
+def test_a_small_box_stacked_on_a_large_one_leaves_nothing_out():
+    for seed in range(5):
+        boxes, cut, odd = detect_three([LARGE_BOX], extra=RAILS + (((0.05, 0.70, 0.875), (0.15, 0.15, 0.15)),), seed=seed)
+        assert boxes == [] and cut == [] and len(odd) == 1, (boxes, odd)
+        assert covers(odd[0], -0.175, 0.175, 0.575, 0.825) and odd[0].z_max >= 0.95 - 0.01
+
+
+@pytest.mark.parametrize('dy', [0.0, 0.05, -0.05])
+@pytest.mark.parametrize('side', [1, -1])
+def test_a_low_box_touching_a_tall_one_leaves_nothing_out(side, dy):
+    small = (side * 0.250, 0.70 + dy, 0.0, 0.15, 0.15, 0.15)       # touching: 0.175 + 0.075
+    for seed in range(5):
+        boxes, cut, odd = detect_three([LARGE_BOX, small], extra=RAILS, seed=seed)
+        found = [(b.x - b.length / 2, b.x + b.length / 2) for b in boxes]
+        if odd:
+            assert boxes == [] and covers(odd[0], *sorted((-side * 0.175, side * 0.325)), 0.575, 0.825), (boxes, odd)
+        else:   # only acceptable if both were measured separately and correctly
+            assert len(boxes) == 2, (found, odd)
+            for b, true in zip(boxes, sorted([LARGE_BOX, small])):
+                check(b, true)
+
+
+def test_two_equal_boxes_side_by_side_are_covered_by_what_is_reported():
+    boxes, cut, odd = detect_three([(0.0, 0.70, 0.0, 0.15, 0.15, 0.15), (0.151, 0.70, 0.0, 0.15, 0.15, 0.15)],
+                                   extra=RAILS)
+    assert len(boxes) + len(odd) == 1 and not cut
+    if boxes:                       # one flat 30 x 15 cm top: it covers both and has no known class
+        assert boxes[0].length == pytest.approx(0.301, abs=0.02)
+        assert classify(boxes[0], CLASSES, 0.025) == 'unknown'
+
+
+@pytest.mark.parametrize('name', list(CLASSES))
+def test_single_boxes_are_never_unrecognised(name):
+    length, width, height = CLASSES[name]
+    rng = np.random.default_rng(7)
+    for seed in range(25):
+        true = (float(rng.uniform(-0.42, 0.42)), float(rng.uniform(0.66, 0.74)), float(rng.uniform(-1.5, 1.5)),
+                length, width, height)
+        boxes, cut, odd = detect_three([true], extra=RAILS, seed=seed)
+        assert len(boxes) == 1 and not cut and not odd, (true, boxes, cut, odd)
