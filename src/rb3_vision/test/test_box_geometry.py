@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 import pytest
-from rb3_vision.box_geometry import BeltArea, classify, depth_to_points, find_boxes, in_zone
+from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes, find_boxes_and_cut_off, in_zone
 
 W, H = 848, 480
 FX = FY = W / 2 / math.tan(1.2043 / 2)
@@ -115,3 +115,97 @@ def test_l_shaped_group_is_not_reported_as_one_box():
 def test_pick_zone_needs_the_whole_box():
     inside, across = detect([(0.0, 0.70, 0.0, 0.15, 0.15, 0.15), (0.24, 0.70, 0.0, 0.15, 0.15, 0.15)])
     assert in_zone(inside, -0.25, 0.25) and not in_zone(across, -0.25, 0.25)
+
+
+def detect_all(boxes, **kwargs):
+    points, pixels = depth_to_points(render(boxes, **kwargs), FX, FY, CX, CY, camera_transform())
+    return find_boxes_and_cut_off(points, pixels, AREA, image_size=(W, H))
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_objects_cut_off_by_the_image_or_area_are_never_boxes_and_never_vanish(side):
+    """Large box moved outwards across the image border, several angles: complete and exact, or reported as cut off with
+    bounds that reach as far towards the middle as the box really does."""
+    seen_cut_off = seen_complete = 0
+    for yaw_deg in (0.0, 30.0, 60.0, 90.0):
+        yaw = math.radians(yaw_deg)
+        half = 0.175 * abs(math.cos(yaw)) + 0.125 * abs(math.sin(yaw))
+        for k, x in enumerate(np.arange(0.30, 0.801, 0.025)):
+            true = (side * float(x), 0.70, yaw, 0.35, 0.25, 0.25)
+            boxes, cut = detect_all([true], seed=k)
+            assert len(boxes) + len(cut) == 1, (side, yaw_deg, x, boxes, cut)
+            if boxes:
+                check(boxes[0], true)
+                assert x + half <= 0.66, 'a box reaching past the visible area was measured as complete'
+                seen_complete += 1
+            else:
+                inner = cut[0].x_min if side > 0 else -cut[0].x_max
+                assert inner <= float(x) - half + 0.01, (side, yaw_deg, x, cut)
+                assert cut[0].z_max >= AREA.belt_z + 0.25 - 0.03
+                seen_cut_off += 1
+    assert seen_complete > 10 and seen_cut_off > 20
+
+
+def test_a_cut_off_box_does_not_hide_a_complete_one():
+    boxes, cut = detect_all([(0.0, 0.70, 0.0, 0.25, 0.20, 0.20), (0.62, 0.70, 0.0, 0.35, 0.25, 0.25)])
+    assert len(boxes) == 1 and len(cut) == 1
+    assert 0.42 <= cut[0].x_min <= 0.445          # covers the true edge; depth noise only makes it a little wider
+
+
+def test_empty_belt_has_nothing_cut_off():
+    assert detect_all([]) == ([], [])
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_noise_does_not_make_a_fully_visible_box_near_the_end_cut_off(side):
+    """A small box whose edge is 25 mm inside the searched area (15 mm inside the margin), many noise samples."""
+    true = (side * 0.600, 0.70, 0.0, 0.15, 0.15, 0.15)
+    for seed in range(20):
+        boxes, cut = detect_all([true], seed=seed)
+        assert len(boxes) == 1 and not cut, (seed, boxes, cut)
+        check(boxes[0], true)
+
+
+# the two guide rails of the warehouse conveyor: tops 4 cm above the belt (= min_height), inner faces at the search limits
+RAILS = (((0.0, 0.46, AREA.belt_z + 0.02), (1.4, 0.02, 0.04)), ((0.0, 0.94, AREA.belt_z + 0.02), (1.4, 0.02, 0.04)))
+
+
+def test_guide_rails_give_no_cut_off_objects():
+    for seed in range(20):
+        assert detect_all([], extra=RAILS, seed=seed) == ([], []), seed
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_guide_rails_do_not_make_a_box_near_the_end_cut_off(side):
+    true = (side * 0.600, 0.70, 0.0, 0.15, 0.15, 0.15)
+    for seed in range(20):
+        boxes, cut = detect_all([true], extra=RAILS, seed=seed)
+        assert len(boxes) == 1 and not cut, (seed, boxes, cut)
+        check(boxes[0], true)
+
+
+def test_a_box_against_a_rail_keeps_its_width():
+    true = (0.0, 0.47 + 0.125, 0.0, 0.35, 0.25, 0.25)
+    boxes, cut = detect_all([true], extra=RAILS)
+    assert len(boxes) == 1 and not cut
+    check(boxes[0], true)
+    assert abs(boxes[0].width - 0.25) <= 0.008, boxes[0]
+
+
+@pytest.mark.parametrize('side', [1, -1])
+def test_a_few_stray_points_past_the_area_end_do_not_cut_a_box_off(side):
+    """Gazebo's depth noise throws single points up to 16 mm past an edge. The box's edge is 25 mm inside the area."""
+    true = (side * 0.600, 0.70, 0.0, 0.15, 0.15, 0.15)
+    points, pixels = depth_to_points(render([true]), FX, FY, CX, CY, camera_transform())
+    first = np.nonzero((np.abs(points[:, 2] - (AREA.belt_z + 0.15)) < 0.03) & (side * points[:, 0] > 0.66)
+                       & (np.abs(points[:, 1] - 0.70) < 0.02))[0][0]
+    reach = np.arange(0.674, 0.6931, 0.002)          # a thin trail joined to the box, ending past the edge margin
+    stray = np.repeat(points[first:first + 1], len(reach), axis=0)
+    stray[:, 0] = side * reach
+    both = (np.vstack((points, stray)), np.vstack((pixels, np.repeat(pixels[first:first + 1], len(reach), axis=0))))
+    boxes, cut = find_boxes_and_cut_off(*both, AREA, image_size=(W, H))
+    assert len(boxes) == 1 and not cut, (boxes, cut)
+    check(boxes[0], true)
+    # without the outlier removal (as before the fix) the same points do cut the box off
+    boxes, cut = find_boxes_and_cut_off(*both, AREA, DetectorSettings(trim_percent=0.0), image_size=(W, H))
+    assert not boxes and len(cut) == 1

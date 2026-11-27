@@ -20,10 +20,17 @@ struct VisionBox
   bool in_pick_zone{ false };
 };
 
+// Visible bounds of something the camera sees only partly (it is not in `boxes`).
+struct VisionCutOff
+{
+  double x_min{ 0.0 }, x_max{ 0.0 }, y_min{ 0.0 }, y_max{ 0.0 }, z_max{ 0.0 };
+};
+
 struct VisionFrame
 {
   double stamp{ 0.0 };
   std::vector<VisionBox> boxes;
+  std::vector<VisionCutOff> cut_off;
 };
 
 struct VisionRules
@@ -38,6 +45,10 @@ struct VisionRules
   double same_box_position{ 0.01 }, same_box_size{ 0.015 };  // held measurement against the live frames
   double max_age{ 1.0 };                // s between the newest frame and now
   int min_frames{ 5 };
+  // The belt ends: from end_visible_x outwards the camera cannot see a tall box completely, so that space is always
+  // blocked, up to end_outer_x (a box may hang over the belt end). A cut-off object extends its end's block inwards.
+  double end_visible_x{ 0.65 }, end_outer_x{ 0.92 };
+  double cut_off_margin{ 0.01 };
 };
 
 struct VisionDecision
@@ -46,6 +57,7 @@ struct VisionDecision
   std::string reason;                   // why it was rejected
   Object target;                        // name vision_<id>
   std::vector<Object> others;           // every other box seen in the frames: obstacles only
+  std::vector<Object> blocked;          // two blocks over the belt ends (vision_end_neg, vision_end_pos): obstacles only
 };
 
 // `nominal`: class -> size (length, width, height). `frames`: recent consecutive detector frames, oldest first, all taken

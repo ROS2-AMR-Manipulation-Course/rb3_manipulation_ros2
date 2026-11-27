@@ -46,6 +46,17 @@ Object toObject(const VisionRules& r, const VisionBox& b)
   o.yaw = b.yaw;
   return o;
 }
+// One block per belt end, between the rails, as tall as the tallest known box (or what was seen). side: -1 | +1.
+Object endBlock(const VisionRules& r, int side, double inner, double top)
+{
+  Object o;
+  o.name = side < 0 ? "vision_end_neg" : "vision_end_pos";
+  o.kind = "blocked";
+  const double bottom = r.belt_z + r.clearance;
+  o.size = { r.end_outer_x - inner, r.belt_y_max - r.belt_y_min, top - bottom };
+  o.position = { side * (r.end_outer_x + inner) / 2.0, (r.belt_y_min + r.belt_y_max) / 2.0, (top + bottom) / 2.0 };
+  return o;
+}
 }  // namespace
 
 VisionDecision checkVision(const VisionRules& r, const std::map<std::string, std::array<double, 3>>& nominal,
@@ -57,6 +68,7 @@ VisionDecision checkVision(const VisionRules& r, const std::map<std::string, std
     d.ok = false;
     d.reason = why;
     d.others.clear();
+    d.blocked.clear();
     return d;
   };
   if (state != "holding")
@@ -92,6 +104,32 @@ VisionDecision checkVision(const VisionRules& r, const std::map<std::string, std
   if (std::abs(now - frames.back().stamp) > r.max_age)
     return reject(fmt("camera data is not current (newest frame %.2f s from now)", now - frames.back().stamp));
 
+  double tallest = 0.0;
+  for (const auto& kv : nominal)
+    tallest = std::max(tallest, kv.second[2]);
+  // per end (0: -x, 1: +x): how close to the middle the block reaches, as a distance from x = 0, and its top
+  std::array<double, 2> inner{ r.end_visible_x, r.end_visible_x };
+  std::array<double, 2> top{ r.belt_z + tallest + r.cut_off_margin, r.belt_z + tallest + r.cut_off_margin };
+  for (const auto& f : frames)
+    for (const auto& c : f.cut_off)
+    {
+      for (const double v : { c.x_min, c.x_max, c.y_min, c.y_max, c.z_max })
+        if (!std::isfinite(v))
+          return reject("a camera frame has an invalid cut-off object");
+      if (c.x_min > c.x_max || c.y_min > c.y_max)
+        return reject("a camera frame has an invalid cut-off object");
+      if (c.x_min <= 0.0 && c.x_max >= 0.0)
+        return reject("a cut-off object reaches across the middle of the belt");
+      const int e = c.x_min > 0.0 ? 1 : 0;
+      inner[e] = std::min(inner[e], (e ? c.x_min : -c.x_max) - r.cut_off_margin);
+      top[e] = std::max(top[e], c.z_max + r.cut_off_margin);
+    }
+  const double reach[2] = { -(held->position[0] - hx), held->position[0] + hx };  // the held box towards each end
+  for (const int e : { 0, 1 })
+    if (reach[e] >= inner[e])
+      return reject(fmt("a cut-off object at the belt end reaches the held box (blocked from %.3f m, box up to %.3f m)",
+                        inner[e], reach[e]));
+
   std::map<int, VisionBox> others;  // union over the frames (a detection may drop out for a frame), newest pose wins
   double previous = held->stamp;
   for (const auto& f : frames)
@@ -118,6 +156,7 @@ VisionDecision checkVision(const VisionRules& r, const std::map<std::string, std
   }
   for (const auto& kv : others)
     d.others.push_back(toObject(r, kv.second));
+  d.blocked = { endBlock(r, -1, inner[0], top[0]), endBlock(r, 1, inner[1], top[1]) };
   d.target = toObject(r, *held);
   d.target.graspable = true;
   d.ok = true;

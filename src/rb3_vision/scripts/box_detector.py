@@ -6,7 +6,8 @@ Publishes (in `target_frame`):
   /vision/boxes               vision_msgs/Detection3DArray  bbox: centre, yaw, size x=length y=width z=height;
                               results[0].hypothesis: class_id (small/medium/large/unknown), score = rectangle fill
                               (a shape check, not a probability); `id` = tracking ID
-  /vision/tracked_boxes       rb3_vision_msgs/TrackedBoxArray  the same boxes with tracking ID, velocity and age
+  /vision/tracked_boxes       rb3_vision_msgs/TrackedBoxArray  the same boxes with tracking ID, velocity and age, and in
+                              `cut_off` what the camera sees only partly (never listed as a box)
   /vision/boxes_in_pick_zone  the same, only boxes lying completely inside the pick zone
   /vision/box_markers         visualization_msgs/MarkerArray
   /vision/debug_image         sensor_msgs/Image  colour image with the measured top faces marked
@@ -15,10 +16,10 @@ import cv2
 import numpy as np
 import rclpy
 import tf2_ros
-from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes, in_zone
+from rb3_vision.box_geometry import BeltArea, DetectorSettings, classify, depth_to_points, find_boxes_and_cut_off, in_zone
 from rb3_vision.box_tracker import Tracker, TrackerSettings
 from rclpy.node import Node
-from rb3_vision_msgs.msg import TrackedBox, TrackedBoxArray
+from rb3_vision_msgs.msg import CutOffRegion, TrackedBox, TrackedBoxArray
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
@@ -55,7 +56,7 @@ class BoxDetector(Node):
         self.frame = p('target_frame', 'link0').value
         self.area = BeltArea(**{k: float(p(f'belt.{k}', getattr(BeltArea, k)).value)
                                 for k in ('belt_z', 'x_min', 'x_max', 'y_center', 'y_half_width',
-                                          'min_height', 'max_height')})
+                                          'min_height', 'max_height', 'rail_band', 'rail_height')})
         self.settings = DetectorSettings()
         self.zone = (float(p('pick_zone.x_min', -0.25).value), float(p('pick_zone.x_max', 0.25).value))
         self.tolerance = float(p('class_tolerance', 0.025).value)
@@ -96,10 +97,10 @@ class BoxDetector(Node):
         self.last = stamp
         k = self.info.k
         points, pixels = depth_to_points(depth_metres(msg), k[0], k[4], k[2], k[5], matrix(transform.transform))
-        boxes = find_boxes(points, pixels, self.area, self.settings)
-        self.publish(msg.header.stamp, boxes, self.tracker.update(stamp, boxes))
+        boxes, cut_off = find_boxes_and_cut_off(points, pixels, self.area, self.settings, (msg.width, msg.height))
+        self.publish(msg.header.stamp, boxes, self.tracker.update(stamp, boxes), cut_off)
 
-    def publish(self, stamp, boxes, tracks):
+    def publish(self, stamp, boxes, tracks, cut_off):
         every, zone, markers, tracked = Detection3DArray(), Detection3DArray(), MarkerArray(), TrackedBoxArray()
         for out in (every, zone, tracked):
             out.header.stamp, out.header.frame_id = stamp, self.frame
@@ -130,6 +131,8 @@ class BoxDetector(Node):
             if inside:
                 zone.detections.append(d)
             markers.markers.extend(self.markers(every.header, i, d, name, track, inside))
+        tracked.cut_off = [CutOffRegion(x_min=c.x_min, x_max=c.x_max, y_min=c.y_min, y_max=c.y_max, z_max=c.z_max)
+                           for c in cut_off]
         self.pub.publish(every)
         self.pub_zone.publish(zone)
         self.pub_tracks.publish(tracked)

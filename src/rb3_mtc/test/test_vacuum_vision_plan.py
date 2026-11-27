@@ -55,6 +55,11 @@ def parsed(out, label):
     return found
 
 
+def parsed_blocks(out):
+    pattern = r"VISION_BLOCKED (vision_end_\w+) class=blocked position=\(([^)]*)\) size=\(([^)]*)\)"
+    return {n: ([float(v) for v in p.split(",")], [float(v) for v in s.split(",")]) for n, p, s in re.findall(pattern, out)}
+
+
 class TestVacuumVisionPlan(zone_test.TestPickZone):
     """Reuses the stopper helpers of the V4 test; its own tests are removed below."""
 
@@ -133,6 +138,8 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
             used = parsed(out, "VISION_BOX")
             self.assertEqual(len(used), 1, out[-3000:])
             self.assertFalse(parsed(out, "VISION_OBSTACLE"), "only one box is on the belt")
+            for name_, start_ in self.check_blocks(out).items():    # arm at home: nothing seen as cut off
+                self.assertAlmostEqual(start_, 0.65, delta=0.001, msg=name_)
             errors = self.check_used_data(name, next(iter(used.values())))
             solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
             self.assertTrue(solutions and int(solutions[-1]) > 0, f"run {run}: no plan\n{out[-4000:]}")
@@ -166,6 +173,43 @@ class TestVacuumVisionPlan(zone_test.TestPickZone):
         self.assertTrue(solutions and int(solutions[-1]) > 0, out[-4000:])
         self.assert_arm_still(before)
         print(f"V5a neighbours: 2 obstacles from the camera, {solutions[-1]} solutions")
+
+    def check_blocks(self, out):
+        """{name: distance from x = 0 at which the end block starts}"""
+        blocks = parsed_blocks(out)
+        self.assertEqual(set(blocks), {"vision_end_neg", "vision_end_pos"}, out[-3000:])
+        return {name: abs(position[0]) - size[0] / 2 for name, (position, size) in blocks.items()}
+
+    def test_04b_boxes_cut_off_at_the_belt_ends_are_covered(self):
+        """Large boxes lying across the edge of what the camera sees: the end blocks must cover every part of them
+        between the rails, as far towards the middle as they really reach."""
+        self.hold("pkg_s1", 0.70, 0, -0.45)
+        before = self.arm()
+        for x, yaw in ((0.50, 0), (0.55, 0), (0.649, 0), (0.55, 40), (-0.55, 0), (-0.649, 0), (-0.55, 70)):
+            self.put("pkg_l1", x, 0.70, yaw)
+            self.spin_sim(2.0)
+            out = run_mtc()
+            self.assertNotIn("VISION_REJECTED", out)
+            tx, _, _, tyaw = self.truth("pkg_l1")
+            self.assertAlmostEqual(tx, x, delta=0.01, msg="test setup: box not where it was put")
+            size = SIZES[BOXES["pkg_l1"]]
+            half = zone_test.half_x(size, tyaw)
+            near = abs(tx) - half                          # the box's edge nearest to the middle
+            blocks = self.check_blocks(out)
+            start = blocks["vision_end_pos" if x > 0 else "vision_end_neg"]
+            as_box = [d for d in parsed(out, "VISION_OBSTACLE").values() if d[0] != "small"]
+            if as_box:                                     # seen completely: then it must be measured correctly
+                self.check_used_data("pkg_l1", as_box[0], obstacle=True)
+                self.assertLessEqual(abs(tx) + half, 0.67, "a box reaching out of view was passed on as complete")
+                how = "complete box"
+            else:
+                self.assertLessEqual(start, near + 0.005, f"x {x} yaw {yaw}: part of the box is not covered")
+                self.assertGreaterEqual(start, min(near, 0.65) - 0.04, "the block is far larger than needed")
+                how = f"end block from {start:.3f} (box edge {near:.3f})"
+            solutions = re.findall(r"RESULT task=full object=vision_\d+ solutions=(\d+)", out)
+            self.assertTrue(solutions and int(solutions[-1]) > 0, f"no plan with the blocks\n{out[-4000:]}")
+            print(f"V5a2 large box x {tx:+.3f} yaw {yaw:2d}: {how}; {solutions[-1]} solutions")
+        self.assert_arm_still(before)
 
     def test_05_execution_is_refused_and_bad_data_rejected(self):
         self.hold("pkg_s1", 0.70, 0, -0.45)

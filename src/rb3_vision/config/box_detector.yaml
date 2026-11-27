@@ -11,6 +11,8 @@ box_detector:
       y_half_width: 0.23      # inside the guide rails
       min_height: 0.04
       max_height: 0.40
+      rail_band: 0.012        # next to the side limits (the guide rails) ...
+      rail_height: 0.075      # ... points lower than this are ignored (noise from the rail tops)
     pick_zone:                # a box must lie completely inside; arm reach for every pose here is NOT checked
       x_min: -0.25
       x_max: 0.25

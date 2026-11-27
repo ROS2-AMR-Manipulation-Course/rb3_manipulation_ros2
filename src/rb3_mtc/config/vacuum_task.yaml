@@ -37,6 +37,9 @@
       same_box_position: 0.01     # the held box in the live frames against its held measurement
       same_box_size: 0.015
       max_age: 1.0                # s (node clock: use_sim_time in Gazebo)
+      end_visible_x: 0.65         # belt ends: blocked from |x| = this outwards (camera at 1.75 m, tallest box 0.25 m:
+      end_outer_x: 0.92           #   completely visible only to 0.653) ... up to here (a box hanging over the end)
+      cut_off_margin: 0.01        # added around what is seen of a cut-off object
       min_frames: 5
       timeout: 10.0               # real s to wait for the camera data
     grasp:

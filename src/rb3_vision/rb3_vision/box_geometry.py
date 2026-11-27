@@ -20,6 +20,11 @@ class BeltArea:
     y_half_width: float = 0.23           # inside the guide rails
     min_height: float = 0.04             # lower points are belt / noise
     max_height: float = 0.40             # higher points are not packages
+    # The guide rails' tops are min_height above the belt right at the side limits, so depth noise puts some of their
+    # points into the area. Within rail_band of a side limit, points lower than rail_height are ignored (every package
+    # is much taller, so a box against a rail keeps its higher points).
+    rail_band: float = 0.012
+    rail_height: float = 0.075
 
 
 @dataclass
@@ -30,6 +35,9 @@ class DetectorSettings:
     trim_percent: float = 0.5            # outliers cut from each side before measuring
     min_fill: float = 0.80               # share of the rectangle covered by the top face; lower = not a single box
     edge_margin: float = 0.01            # a box closer than this to the end of the area is incomplete
+    border_pixels: int = 3               # points this close to the image border: the camera cuts the object off
+    cut_off_min_points: int = 30         # smaller cut-off groups are ignored (noise)
+    overhang: float = 0.25               # how far past the area's ends points are still looked at
     square_tolerance: float = 0.02       # length - width below this: treated as square (yaw repeats every 90 deg)
 
 
@@ -89,24 +97,61 @@ def _wrap(angle, period):
     return -((-angle + period / 2.0) % period - period / 2.0)
 
 
+@dataclass
+class CutOff:
+    """Bounds of the visible points of an object that is not completely seen (m, target frame)."""
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    z_max: float
+
+
 def find_boxes(points, pixels, area, settings=DetectorSettings()):
     """Returns the complete boxes found in the belt area, sorted by x."""
+    return find_boxes_and_cut_off(points, pixels, area, settings)[0]
+
+
+def find_boxes_and_cut_off(points, pixels, area, settings=DetectorSettings(), image_size=None):
+    """(complete boxes sorted by x, CutOff objects). A group of points is cut off when it reaches an end of the searched
+    area or, with image_size (width, height), the image border. Cut-off groups are never measured as boxes."""
+    low_x, high_x = area.x_min - settings.overhang, area.x_max + settings.overhang
     h = points[:, 2] - area.belt_z
     keep = ((h > area.min_height) & (h < area.max_height)
-            & (points[:, 0] >= area.x_min) & (points[:, 0] <= area.x_max)
+            & (points[:, 0] >= low_x) & (points[:, 0] <= high_x)
             & (np.abs(points[:, 1] - area.y_center) <= area.y_half_width))
+    keep &= (np.abs(points[:, 1] - area.y_center) <= area.y_half_width - area.rail_band) | (h >= area.rail_height)
     points, pixels, h = points[keep], pixels[keep], h[keep]
-    if len(points) < settings.min_points:
-        return []
-    cells = np.floor((points[:, :2] - [area.x_min, area.y_center - area.y_half_width]) / settings.cell).astype(np.int32)
+    if len(points) < settings.cut_off_min_points:
+        return [], []
+    cells = np.floor((points[:, :2] - [low_x, area.y_center - area.y_half_width]) / settings.cell).astype(np.int32)
     grid = np.zeros(cells.max(axis=0)[::-1] + 1, np.uint8)
     grid[cells[:, 1], cells[:, 0]] = 1
     count, labels = cv2.connectedComponents(grid, connectivity=8)
     group_of_point = labels[cells[:, 1], cells[:, 0]]
 
-    boxes = []
+    boxes, cut_off = [], []
     for group in range(1, count):
         index = np.nonzero(group_of_point == group)[0]
+        if len(index) < settings.cut_off_min_points:
+            continue
+        # The area end is judged without the outermost points (single depth outliers reach past a box's edge), but only
+        # when the exact image-border check below is possible too: without image_size every point counts. The reported
+        # cut-off bounds always use all points.
+        x = points[index, 0]
+        trim = settings.trim_percent if image_size is not None else 0.0
+        low, high = np.percentile(x, [trim, 100.0 - trim])
+        cut = bool(low < area.x_min + settings.edge_margin or high > area.x_max - settings.edge_margin)
+        if image_size is not None:
+            u, v = pixels[index, 0], pixels[index, 1]
+            border = settings.border_pixels
+            cut = cut or bool(u.min() < border or u.max() >= image_size[0] - border
+                              or v.min() < border or v.max() >= image_size[1] - border)
+        if cut:  # checked before any other filter: a cut-off object must never just disappear
+            y = points[index, 1]
+            cut_off.append(CutOff(float(x.min()), float(x.max()), float(y.min()), float(y.max()),
+                                  float(points[index, 2].max())))
+            continue
         if len(index) < settings.min_points:
             continue
         heights = h[index]
@@ -128,11 +173,8 @@ def find_boxes(points, pixels, area, settings=DetectorSettings()):
         box = Box(x=float(centre[0]), y=float(centre[1]), z=float(area.belt_z + top / 2.0), length=float(a),
                   width=float(b), height=float(top), yaw=float(_wrap(angle, period)), fill=float(fill),
                   points=int(len(face)), pixels=pixels[face])
-        xs = box.corners_xy()[:, 0]
-        if xs.min() < area.x_min + settings.edge_margin or xs.max() > area.x_max - settings.edge_margin:
-            continue  # cut off by the end of the searched area
         boxes.append(box)
-    return sorted(boxes, key=lambda bx: bx.x)
+    return sorted(boxes, key=lambda bx: bx.x), sorted(cut_off, key=lambda c: c.x_min)
 
 
 def classify(box, classes, tolerance):

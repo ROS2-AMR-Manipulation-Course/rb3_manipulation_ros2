@@ -179,3 +179,68 @@ TEST(VisionInput, heldBoxMustStayWhereItWasMeasured)
   bad.frames[2].boxes.back().size[0] = std::numeric_limits<double>::infinity();
   expectRejected(bad.run(), "invalid box");
 }
+
+namespace
+{
+double innerEdge(const Object& block)  // distance from x = 0 at which the block starts
+{
+  return std::abs(block.position[0]) - block.size[0] / 2.0;
+}
+double topOf(const Object& block)
+{
+  return block.position[2] + block.size[2] / 2.0;
+}
+}  // namespace
+
+TEST(VisionInput, bothBeltEndsAreAlwaysBlocked)
+{
+  const auto d = Case().run();
+  ASSERT_TRUE(d.ok) << d.reason;
+  ASSERT_EQ(d.blocked.size(), 2u);
+  EXPECT_EQ(d.blocked[0].name, "vision_end_neg");
+  EXPECT_LT(d.blocked[0].position[0], 0.0);
+  EXPECT_GT(d.blocked[1].position[0], 0.0);
+  for (const auto& b : d.blocked)
+  {
+    EXPECT_NEAR(innerEdge(b), 0.65, 1e-9);
+    EXPECT_NEAR(std::abs(b.position[0]) + b.size[0] / 2.0, 0.92, 1e-9);
+    EXPECT_NEAR(topOf(b), 0.55 + 0.25 + 0.01, 1e-9);
+    EXPECT_NEAR(b.position[2] - b.size[2] / 2.0, 0.552, 1e-9);
+    EXPECT_NEAR(b.size[1], 0.46, 1e-9);
+    EXPECT_FALSE(b.graspable);
+  }
+}
+
+TEST(VisionInput, cutOffObjectsExtendTheBlockOfTheirEndInAnyFrame)
+{
+  Case c;
+  c.frames[2].cut_off.push_back({ 0.44, 0.66, 0.58, 0.82, 0.83 });
+  c.frames[4].cut_off.push_back({ 0.48, 0.66, 0.58, 0.82, 0.80 });
+  c.frames[1].cut_off.push_back({ -0.69, -0.51, 0.58, 0.82, 0.70 });
+  const auto d = c.run();
+  ASSERT_TRUE(d.ok) << d.reason;
+  EXPECT_NEAR(innerEdge(d.blocked[1]), 0.43, 1e-9);
+  EXPECT_NEAR(topOf(d.blocked[1]), 0.84, 1e-9);
+  EXPECT_NEAR(innerEdge(d.blocked[0]), 0.50, 1e-9);
+  EXPECT_NEAR(topOf(d.blocked[0]), 0.81, 1e-9);
+}
+
+TEST(VisionInput, cutOffReachingTheHeldBoxOrInvalidIsRejected)
+{
+  // the held medium box at x 0.01 reaches to +0.144 and to -0.124
+  Case near;
+  near.frames[0].cut_off.push_back({ 0.15, 0.66, 0.58, 0.82, 0.80 });
+  expectRejected(near.run(), "reaches the held box");
+  Case other_side;
+  other_side.frames[0].cut_off.push_back({ -0.69, -0.13, 0.58, 0.82, 0.80 });
+  expectRejected(other_side.run(), "reaches the held box");
+  Case across;
+  across.frames[0].cut_off.push_back({ -0.3, 0.3, 0.58, 0.82, 0.80 });
+  expectRejected(across.run(), "across the middle");
+  Case reversed;
+  reversed.frames[0].cut_off.push_back({ 0.6, 0.5, 0.58, 0.82, 0.80 });
+  expectRejected(reversed.run(), "invalid cut-off");
+  Case nan;
+  nan.frames[0].cut_off.push_back({ 0.5, std::numeric_limits<double>::quiet_NaN(), 0.58, 0.82, 0.80 });
+  expectRejected(nan.run(), "invalid cut-off");
+}

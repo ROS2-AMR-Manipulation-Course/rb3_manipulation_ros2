@@ -69,6 +69,9 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
   s.rules.same_box_position = number("same_box_position");
   s.rules.same_box_size = number("same_box_size");
   s.rules.max_age = number("max_age");
+  s.rules.end_visible_x = number("end_visible_x");
+  s.rules.end_outer_x = number("end_outer_x");
+  s.rules.cut_off_margin = number("cut_off_margin");
   s.rules.min_frames = static_cast<int>(node->get_parameter("vision.min_frames").as_int());
   s.timeout = number("timeout");
   for (const auto& kv : cfg.objects)
@@ -98,6 +101,8 @@ VisionSource::VisionSource(const rclcpp::Node::SharedPtr& node, const Config& cf
           return;
         for (const auto& item : m.boxes)
           f.boxes.push_back(convert(item));
+        for (const auto& c : m.cut_off)
+          f.cut_off.push_back({ c.x_min, c.x_max, c.y_min, c.y_max, c.z_max });
         s.frames.push_back(f);
         while (static_cast<int>(s.frames.size()) > s.rules.min_frames)
           s.frames.pop_front();

@@ -37,7 +37,7 @@ Use the same `model_id` in both terminals.
 ## Plan from camera measurements (`task:=pick_from_vision`, stage V5a: PLAN ONLY)
 Plans the pick of the box that the pick-zone stopper is holding ([vision_box_tracking.md](vision_box_tracking.md)). **`execute:=true` is refused.** It only listens to the camera and stopper topics; it commands neither belt nor arm.
 
-> **Open problem, to be solved before any execution:** a box near a belt end can reach the planner **smaller than it is, or not at all** (the camera image cuts it off). See the limits in [vision_box_tracking.md](vision_box_tracking.md). The held box inside the pick zone is not affected.
+> The planning scene shows only what the camera reports. **It is not proof that the belt is empty elsewhere** (limits in [vision_box_tracking.md](vision_box_tracking.md)).
 
 ```bash
 ros2 launch rb3_moveit_config sim_moveit.launch.py world:=warehouse tool:=vacuum suction:=true rviz:=false   # terminal 1
@@ -47,23 +47,25 @@ ros2 launch rb3_mtc vacuum_mtc.launch.py task:=pick_from_vision use_sim_time:=tr
 ```
 - **Used only if** (otherwise `VISION_REJECTED reason`, node exit code 6, planning scene untouched, no fall-back to the scene file): state `holding`; class small/medium/large (`unknown`: stop and wait for the operator); size within 25 mm of the class; whole box inside the zone and between the rails; standing on the belt; 5 camera frames newer than the held measurement, the newest at most 1 s old, each showing that box unmoved.
 - **Planning scene:** the belt packages of the scene file are removed. The held box (`vision_<id>`) and every other box in those frames are added with measured size and pose, 2 mm above the belt. The static cell and pallet boxes still come from the scene file.
-- Output: `VISION_BOX`, `VISION_OBSTACLE`, then the usual `RESULT task=full`. `VISION_PLAN_OUTDATED` (exit 6) if the stopper left `holding` while planning.
+- **Belt ends (V5a-2):** two blocks (`vision_end_neg`, `vision_end_pos`) are always added: between the rails, as tall as the tallest known box (+1 cm or what was seen), from |x| = 0.65 (the camera cannot see a tall box completely beyond 0.653) to 0.92 (a box hanging over the belt end). When the camera reports a cut-off object in any of the frames, that end's block starts 1 cm inside its visible inner edge. If a block reaches the held box, the data is rejected. The fixed blocks alone cover only what cannot be fully seen: **the part of a box that reaches farther in is covered only because the detector reports it.**
+- Output: `VISION_BOX`, `VISION_OBSTACLE`, `VISION_BLOCKED`, then the usual `RESULT task=full`. `VISION_PLAN_OUTDATED` (exit 6) if the stopper left `holding` while planning.
 - Settings: `config/vacuum_task.yaml`, `vision:`. Checks: `src/vacuum/vision_input.cpp`; subscriptions: `src/vacuum/vision_source.cpp`. `ros2 launch` itself exits 0 whatever the node returns.
 - Not a safety function. A plan is not proof that the pick can be executed.
 
-### Results (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27)
+### Results (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27, V5a-2, two full runs in a row)
 | Check | Result |
 |---|---|
-| `test_vision_input` (made-up data: accepted case and every rejection) | 8 of 8 pass |
-| `test_vacuum_vision_plan`: 10 boxes stopped by the belt (three sizes, turned, y 0.64 to 0.76), planned from camera data; 3 passing runs | 30 of 30 planned, 10 solutions each; arm did not move, no suction |
-| data the planner used against Gazebo truth (same runs) | position at most 1.4 mm, size 1.2 mm, yaw 0.5 deg |
-| one box on each side of the held one (3 runs), both completely visible | both added as obstacles, plan found |
-| in Gazebo: `execute:=true`; zone rule that the held box cannot meet; state no longer `holding` | refused or rejected, nothing planned |
-| old tests `test_vacuum_plan`, `test_scene_utils` | pass |
+| `test_vision_input` (made-up data: accepted case, every rejection, end blocks) | pass |
+| 10 boxes stopped by the belt, planned from camera data | 20 of 20 planned, 10 solutions each; arm did not move, no suction; empty-end blocks start at 0.65 |
+| data the planner used against Gazebo truth (same runs) | position at most 1.8 mm, size 1.3 mm, yaw 0.7 deg |
+| one completely visible box on each side of the held one | both added as obstacles, plan found |
+| large box across the visible limit, 7 poses at both ends (x +-0.50 to +-0.649, yaw 0 / 40 / 70) | covered by the end block every time; it starts 16 to 23 mm inside the box's true inner edge; plan found (14 of 14) |
+| `execute:=true`; zone rule that the held box cannot meet; state no longer `holding` | refused or rejected, nothing planned |
+| `test_vacuum_plan`, `test_scene_utils`, all of `rb3_vision` (7 tests) | pass in both runs |
 
-The first two runs of the Gazebo test passed the 10 plans but failed the neighbour check: the test had left the large neighbour partly outside the camera image. That led to the open problem above. The test now keeps neighbours completely visible and asserts it, so **it does not cover cut-off boxes**.
+The first V5a-2 run failed two vision-related checks (a box missing, a block too large) because of the guide-rail noise and the depth outliers described in [vision_box_tracking.md](vision_box_tracking.md).
 
-**Not tested:** execution, the other rejection reasons in Gazebo (made-up data only), `rb3_1200e_u`, the camera's view with the arm over the belt, a plan becoming outdated while planning. The gripper MTC tests were not rerun.
+**Not tested:** execution, a cut-off object that reaches the held box in Gazebo (made-up data only), the other rejection reasons in Gazebo, `rb3_1200e_u`, the camera's view with the arm over the belt. The gripper MTC tests were not rerun.
 
 ## Files
 `config/vacuum_task.yaml` (all distances, speeds 0.2 of the limits, slots), scene from `rb3_sim/config/warehouse_scene.yaml` (generated by

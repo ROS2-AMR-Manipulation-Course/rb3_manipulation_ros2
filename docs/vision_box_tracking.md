@@ -29,7 +29,7 @@ RViz: add the MarkerArray `/vision/box_markers` and the Image `/vision/debug_ima
 | Topic | Content |
 |---|---|
 | `/vision/boxes` | `vision_msgs/Detection3DArray` in `link0`: `bbox` centre, yaw, size (x = longer side, y = shorter, z = height); class in `results[0]`; `score` is the rectangle fill (shape check, not a probability); `id` = tracking ID |
-| `/vision/tracked_boxes` | `rb3_vision_msgs/TrackedBoxArray`: `track_id`, the detection, `velocity` (m/s in `link0`), `velocity_valid`, `age` (s), `in_pick_zone`; only boxes seen in this image |
+| `/vision/tracked_boxes` | `rb3_vision_msgs/TrackedBoxArray`: `track_id`, the detection, `velocity` (m/s in `link0`), `velocity_valid`, `age` (s), `in_pick_zone`; only boxes seen in this image. `cut_off`: bounds of partly seen objects |
 | `/vision/boxes_in_pick_zone` | same, only boxes completely inside the pick zone |
 | `/vision/box_markers`, `/vision/debug_image` | for viewing |
 
@@ -60,17 +60,9 @@ How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detect
 `/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** It is not yet given to the robot planner.
 
 ## Limits
-- **Boxes near the belt ends are reported wrongly.** The camera image ends before the searched area (x = ±0.70) for tall boxes, and the detector's edge check only looks at the searched area. Large box (0.35 m long, true positions checked, Gazebo, 2026-11-27):
-
-  | true centre x | true outer edge | reported outer edge | reported as |
-  |---|---|---|---|
-  | +0.450 | 0.625 | 0.626 | `large` (correct) |
-  | +0.500 | 0.675 | 0.654 | `large`, 16 mm too short |
-  | +0.550 | 0.725 | 0.655 | `unknown`, 65 mm too short |
-  | +0.649 | 0.824 | 0.686 | `unknown`, 140 mm too short, 60 mm too narrow |
-  | -0.649 | -0.824 | -0.687 | `unknown`, cut off in the same way |
-
-  In one other run a box at about +0.65 was not reported at all. **Do not treat the area near the belt ends as empty.** Not fixed yet.
+- **Near the belt ends the camera sees tall boxes only partly** (a 0.25 m tall box is completely visible up to |x| = 0.653). Since V5a-2 such objects are not listed as boxes any more; their visible bounds are published as `cut_off` (see below). Before that, a large box there was reported up to 140 mm too short, or once not at all.
+- **`cut_off` only covers what is cut off.** A completely visible group that fails the box checks (touching or stacked boxes, other shapes, fewer than 600 points) is in **neither** list. Groups under 30 points, things higher than 0.40 m or lower than 0.04 m, and, within 12 mm of the side limits, lower than 0.075 m, are ignored. **An empty result does not prove that the belt is empty.**
+- A real depth camera often has no depth along an image edge. The image-border test needs depth values there: **check this before using a real camera.**
 - An ID only follows a box while it is visible. After more than 1 s out of sight (or a simulation restart) it gets a new ID; nodes restarting also restart the numbering. Boxes of the same size cannot be recognised again.
 - Two similar boxes closer than the matching distance, boxes moved by hand or by the arm, and speeds above the belt's 0.15 m/s are not tested.
 - Boxes need a flat top and a gap between them (3 cm tested on generated images). Touching or stacked boxes are not handled: they may be rejected or measured wrongly.
@@ -79,6 +71,11 @@ How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detect
 - The robot arm over the belt has not been tested: it can hide boxes or be mistaken for one.
 - The pick zone (x -0.25 to 0.25) is a starting value; arm reach for every box pose in it is not checked.
 - Gazebo's camera noise is simple. Accuracy on a real camera needs calibration and its own tests.
+
+## Cut-off objects and guide rails (V5a-2)
+`/vision/tracked_boxes` has a second list, `cut_off` (`rb3_vision_msgs/CutOffRegion`: x/y bounds and top of the **visible** points). A group is cut off when a point is within 3 pixels of the image border (exact test, all points), or when it reaches the end of the searched area (|x| > 0.69; the outermost 0.5 % of points on each side are not counted, because single depth outliers reached 16 mm past a box). It may reach farther out than reported; towards the middle it ends at the bounds. The other box topics only list complete boxes.
+
+The guide rail tops are 0.04 m above the belt, the same as `min_height`. Depth noise put rail points into the area (Gazebo: up to 6 mm inside, 66 mm high). As cut-off objects, or joined to a nearby box, they caused false blocks and made a box disappear. So points lower than `belt.rail_height` (0.075 m) within `belt.rail_band` (0.012 m) of the side limits are ignored. The made-up test images had no rails before; they do now.
 
 ## Results (V4)
 All **TESTED** in simulation only.

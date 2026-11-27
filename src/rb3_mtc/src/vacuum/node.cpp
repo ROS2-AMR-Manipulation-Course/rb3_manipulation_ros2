@@ -139,11 +139,14 @@ int main(int argc, char** argv)
           objects[n] = cfg.objects.at(n);
         }
       }
+      for (const auto& o : seen.blocked)
+        printBox("VISION_BLOCKED", o);
       std::vector<Object> from_camera = seen.others;
+      from_camera.insert(from_camera.end(), seen.blocked.begin(), seen.blocked.end());
       from_camera.push_back(seen.target);
       for (const auto& o : from_camera)
       {
-        if (o.name != vision_object)
+        if (o.name != vision_object && o.kind != "blocked")
           printBox("VISION_OBSTACLE", o);
         order.push_back(o.name);
         objects[o.name] = o;
