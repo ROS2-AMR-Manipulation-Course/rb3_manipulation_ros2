@@ -13,8 +13,10 @@
     planner_id: RRTConnectkConfigDefault
     suction_service: /vacuum/set_suction
     suction: true                 # false: skip the suction calls (fake hardware)
-    velocity_scale: 0.2           # 0.3 let the base joint lag more than the 0.1 rad path tolerance of the Gazebo controller on long swings
+    velocity_scale: 0.3           # 0.3 let the base joint lag more than the 0.1 rad path tolerance of the Gazebo controller on long swings
     acceleration_scale: 0.2
+    grasp_move_velocity_scale: 0.25
+    grasp_move_acceleration_scale: 0.25
     cartesian_step: 0.005
     box_gap: 0.03                 # every box except the one being picked is this much larger (sides, top) in the
                                   #   planning scene: a carried box once hit its neighbour on a path planned without a gap
