@@ -76,7 +76,7 @@ ros2 service call /pick_zone/continue std_srvs/srv/Trigger                      
 | `test_vacuum_plan`, `test_scene_utils` | pass |
 | fresh build from empty folders (`--packages-up-to rb3_mtc rb3_vision`, 10 packages) | builds |
 
-**`pick_place_all` (no camera; shares `node.cpp`) is not reliable**, with or without V5b. Executed in headless Gazebo, `rb3_1200e`: with the V5b code 4 of 4 placed in 2 of 3 runs; with the previous commit (`19628e5`) in 1 of 2 runs. In both failed runs suction did not reach `pkg_s2` (16 mm in the V5b run, 27 mm in the other; limit 15). In the `19628e5` failure `pkg_s2` ended 23 mm from where it started, at the same start pose as in the good runs; what moved it, and when, is not known (its pose was not recorded in the V5b failure). Too few runs to compare how often it happens. Not fixed.
+**`pick_place_all` (no camera; shares `node.cpp`) is not reliable**, with or without V5b. Executed in headless Gazebo, `rb3_1200e`: with the V5b code 4 of 4 placed in 2 of 3 runs; with the previous commit (`60c420e`) in 1 of 2 runs. In both failed runs suction did not reach `pkg_s2` (16 mm in the V5b run, 27 mm in the other; limit 15). In the `60c420e` failure `pkg_s2` ended 23 mm from where it started, at the same start pose as in the good runs; what moved it, and when, is not known (its pose was not recorded in the V5b failure). Too few runs to compare how often it happens. Not fixed.
 
 **Failures on the way (all in simulation):**
 - At speed 0.2, one run stopped at pick 6: the base joint lagged 0.104 rad (limit 0.100). The other run at 0.2 passed that pick. No such error in the two runs at 0.15. **Two runs do not prove it cannot happen** (about the same error was seen before with other tasks). The limit was not changed.
@@ -85,7 +85,7 @@ ros2 service call /pick_zone/continue std_srvs/srv/Trigger                      
 - Before the hidden-space blocks, a large box hid about 4 cm of a lower box beside it, so that obstacle was too small (this also applied to V5a).
 
 ### With the 3 cm planning gap (**TESTED**, Gazebo headless, `rb3_1200e`, 2026-11-27)
-The table above is the version without the gap (commit `a1a87de`).
+The table above is the version without the gap (commit `ae72735`).
 
 | Check | Result |
 |---|---|

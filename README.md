@@ -1,6 +1,6 @@
 # RB3-1200 manipulation workspace
 
-ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel gripper (Gazebo Harmonic, ros2_control, MoveIt 2, MoveIt Task Constructor). Development is guided by the Claude Code skill `/rb3-manipulation-engineer` (`.claude/skills/rb3-manipulation-engineer/`).
+ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel gripper (Gazebo Harmonic, ros2_control, MoveIt 2, MoveIt Task Constructor).
 
 > **Safety:** this controls a physical industrial robot. Everything here is simulation or fake hardware unless stated. Do not run the real driver (`use_fake_hardware:=false` with a robot IP) without a supervised, approved procedure. Never bypass the emergency stop.
 
@@ -18,11 +18,11 @@ ROS 2 Jazzy workspace for a Rainbow Robotics RB3-1200 arm with a parallel grippe
 | 6d | Drawing world (table, board, A2 sheet) | done: world + marker tool in Gazebo; centre reach tested, full-sheet reach with collisions not reliable. [Doc](docs/drawing_world.md) |
 | 6e | Warehouse sorting cell (Gazebo world, both arms) | done: now part of `rb3_sim`. [Doc](docs/warehouse_world.md) |
 | 6f | Vacuum pick-and-place with MTC in the warehouse | belt to zones A/B/C in Gazebo with both arms, placeholder suction; plan-only test on fake hardware. Now part of `rb3_mtc`. [Doc](docs/vacuum_mtc.md) |
-| Vision V1-V5b | Camera picking from the conveyor (warehouse cell, vacuum tool) | **simulation only.** Boxes measured and tracked with the depth camera, belt stopped in the pick zone, one box picked per run using the camera data (`rb3_1200e`, headless Gazebo: 2 x 10 picks in a row delivered at commit `a1a87de`; with the later 3 cm planning gap, see Known problems). A software stop for the simulated cell exists; it is **not** an emergency stop. The automatic cycle (V5c) is **not built**. [Camera](docs/vision_box_tracking.md), [picking](docs/vacuum_mtc.md) |
+| Vision V1-V5b | Camera picking from the conveyor (warehouse cell, vacuum tool) | **simulation only.** Boxes measured and tracked with the depth camera, belt stopped in the pick zone, one box picked per run using the camera data (`rb3_1200e`, headless Gazebo: 2 x 10 picks in a row delivered at commit `ae72735`; with the later 3 cm planning gap, see Known problems). A software stop for the simulated cell exists; it is **not** an emergency stop. The automatic cycle (V5c) is **not built**. [Camera](docs/vision_box_tracking.md), [picking](docs/vacuum_mtc.md) |
 | 7 | MoveIt Task Constructor | 7a-7e done (home, pick, place, pick-and-place, 3-cube sequence executed in Gazebo) |
 | 8 | Ethernet hardware integration | done, build and fake tests only; never run on a robot. [Report](docs/stages/08-hardware-integration.md) |
 | 9 | Real-robot testing | not started |
-| 10 | Pick-and-place | not started |
+| 10 | Pick-and-place on the real robot | not started (simulation picking: stages 6f, 7 and Vision above) |
 | 11 | Documentation | ongoing |
 
 ## Layout
@@ -39,24 +39,39 @@ rb3_manipulation_ws/
 ├── src/rb3_vision_msgs/      messages for tracked boxes
 ├── src/rb3_aruco/            ArUco marker detector for camera-based picking in simulation
 ├── src/rb3_hardware/         hardware interface with safety changes; needs the rbpodo SDK, never run on a robot
-├── docs/              project documentation
-└── .claude/skills/    rb3-manipulation-engineer skill
+└── docs/              project documentation
+```
+
+## Setup
+**Needs:** Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. This workspace has been built and tested on one computer only.
+
+**1. Get the code.** The official Rainbow Robotics packages are **not** part of this repository. Download them into `src/`; this workspace was made with commit `5e8294a`:
+```bash
+git clone <this-repository-url> rb3_manipulation_ws
+cd rb3_manipulation_ws
+git clone https://github.com/RainbowRobotics/rbpodo_ros2.git src/rbpodo_ros2
+git -C src/rbpodo_ros2 checkout 5e8294a
+```
+**2. Install dependencies** (uses `sudo`; check the list it proposes). `rb3_hardware` is left out because it needs the rbpodo SDK ([hardware bring-up](docs/hardware_bringup.md)). These commands have **not** been tried on a fresh computer.
+```bash
+source /opt/ros/jazzy/setup.bash
+rosdep update
+rosdep install --from-paths src/rbpodo_ros2/rbpodo_description $(ls -d src/rb3_* | grep -v rb3_hardware) --ignore-src -r --skip-keys ament_python
+```
+**3. Build** the simulation packages (use a shell with only ROS Jazzy sourced, no other workspaces):
+```bash
+colcon build --packages-up-to rb3_mtc rb3_vision
+source install/setup.bash
 ```
 
 ## Quick start
-Use a shell with only ROS Jazzy sourced (no other workspaces).
-```bash
-source /opt/ros/jazzy/setup.bash
-cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-select rbpodo_description
-source install/setup.bash
-```
+In each new terminal: `source install/setup.bash` (from the workspace folder).
+
 Display the robot:
 ```bash
-colcon build --packages-select rb3_description && source install/setup.bash
 ros2 launch rb3_description display.launch.py
 ```
-Simulate (headless): `colcon build --packages-up-to rb3_sim && source install/setup.bash && ros2 launch rb3_sim sim.launch.py`
+Simulate (headless): `ros2 launch rb3_sim sim.launch.py headless:=true`
 
 Choose a test world with `world:=empty|pick_place|conveyor|drawing|warehouse` ([details](docs/gazebo_simulation.md#choosing-a-world)).
 
@@ -65,12 +80,7 @@ See [docs/robot_description.md](docs/robot_description.md) for validation comman
 ## Camera picking in the warehouse cell (simulation only)
 The overhead camera measures a box, the belt stops it in the pick zone, and the vacuum arm takes it to the bin for its size (small A, medium B, large C). **Gazebo only. Never use this with the real robot or conveyor: it is not a safety function.** You give the start and pick commands yourself; there is no automatic cycle yet.
 
-Build once (and again after pulling changes):
-```bash
-source /opt/ros/jazzy/setup.bash && cd ~/work_ros2/rb3_manipulation_ws
-colcon build --packages-up-to rb3_mtc rb3_vision
-```
-In **each** new terminal run `source ~/work_ros2/rb3_manipulation_ws/install/setup.bash`, then:
+Build first ([Setup](#setup)), and again after pulling changes. In **each** new terminal run `source install/setup.bash` from the workspace folder, then:
 ```bash
 # terminal 1: Gazebo and the planner
 ros2 launch rb3_moveit_config sim_moveit.launch.py world:=warehouse tool:=vacuum suction:=true rviz:=false
@@ -94,11 +104,17 @@ Stop the belt and clear a lock or fault: `ros2 service call /pick_zone/set_enabl
 
 - **Test one pick per Gazebo session.** The camera cannot see into the bins, and a new run may plan the next box into a spot that is already used.
 - Boxes that start past the stop position are ignored and can fall off the end of the belt.
+- The belt stops with a fault when an **unrecognised object** (for example stacked boxes) comes into the pick zone: remove it, then disable. Not every object is caught ([limits](docs/vision_box_tracking.md#stopping-for-unrecognised-objects-v5c-step-3)).
 - **The camera does not see everything.** A tall box hides what is behind it, and small objects can be missed. All rules and limits: [docs/vacuum_mtc.md](docs/vacuum_mtc.md).
 
 ## Known problems (simulation)
 - **Joint tracking:** an executed motion sometimes stops because a joint falls more than 0.1 rad behind its path (Gazebo controller limit). Seen with `pick_place_all` and with camera picks, also at the camera-pick speed 0.15. Not solved; the limit was not changed.
 - **`pick_place_all` is not reliable.** A 3 cm planning gap around other boxes was added after a carried box was recorded hitting its neighbour. In 10 recorded runs with the gap no such push was seen, but only 5 delivered all four boxes (joint tracking; 8 of 10 without the gap). Camera picks with the gap: two sets of 10 passed and one stopped at pick 2 (joint tracking). Whether the gap causes more tracking errors is not known. [Results](docs/vacuum_mtc.md#with-the-3-cm-planning-gap-tested-gazebo-headless-rb3_1200e-2026-11-27)
+
+## Licences and third-party files
+- This project is licensed under the [Apache License 2.0](LICENSE).
+- `src/rb3_description/meshes/` holds unchanged robot meshes from Rainbow Robotics' `rbpodo_description` ([source](https://github.com/RainbowRobotics/rbpodo_ros2)), under its [Apache License 2.0](src/rb3_description/meshes/LICENSE).
+- `rbpodo_ros2` itself is downloaded separately ([Setup](#setup)) and keeps its own licences.
 
 ## Documentation
 - [Robot description](docs/robot_description.md)
