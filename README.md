@@ -92,10 +92,10 @@ The official [`rbpodo_ros2`](https://github.com/RainbowRobotics/rbpodo_ros2) pac
 
 **1. Get the code.** This workspace was made with `rbpodo_ros2` commit `5e8294a`:
 ```bash
-git clone <this-repository-url> rb3_manipulation_ws
+mkdir -p rb3_manipulation_ws
 cd rb3_manipulation_ws
-git clone https://github.com/RainbowRobotics/rbpodo_ros2.git src/rbpodo_ros2
-git -C src/rbpodo_ros2 checkout 5e8294a
+git clone git clone https://github.com/ROS2-AMR-Manipulation-Course/rb3_manipulation_ros2.git
+
 ```
 **2. Install dependencies** (uses `sudo`; check the list it proposes). `rb3_hardware` is left out because it needs the rbpodo SDK ([hardware bring-up](docs/hardware_bringup.md)). These commands have **not** been tried on a fresh computer.
 ```bash
