@@ -20,7 +20,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_zone_stopper test/test_zone_stopper.py TIMEOUT 60)
   add_launch_test(test/test_box_detector_sim.py TIMEOUT 400)
   add_launch_test(test/test_box_tracking_sim.py TIMEOUT 400)
-  add_launch_test(test/test_pick_zone_sim.py TIMEOUT 600)
+  add_launch_test(test/test_pick_zone_sim.py TIMEOUT 900)
 endif()
 
 ament_package()

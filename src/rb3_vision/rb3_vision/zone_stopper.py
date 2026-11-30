@@ -9,6 +9,9 @@ states   idle      does nothing (the belt may be used by hand)
          stopping  belt commanded off, waiting for the box to be still
          holding   the box is measured and lies completely in the zone; waits for resume()
          fault     belt commanded off; only disable() leaves this state
+Unrecognised objects (not measured as one box): while running, the belt is stopped with a fault when the middle of one
+lies between `unknown_x` and the end of the zone in `unknown_frames` frames in a row. `unknown_x` lies before the
+middle of the zone on purpose: almost under the camera, stacked or touching boxes were reported as separate boxes.
 Every method returns a list of actions: ('belt', True/False) and ('held', Measurement).
 Frame times are camera time stamps; `now` is a real (monotonic) clock used only for the two watchdog checks.
 """
@@ -24,6 +27,8 @@ class StopperSettings:
     target_x: float = 0.0          # where the box centre should come to rest
     lead_time: float = 0.15        # s from a camera image to the belt standing still
     max_past_target: float = 0.05  # a box farther past the target is no longer stopped
+    unknown_x: float = -0.20       # an unrecognised object is stopped once its middle has come this far
+    unknown_frames: int = 3        # ... in this many frames in a row
     settle_wait: float = 1.0       # s after the stop command before measurements count (the speed estimate lags)
     still_speed: float = 0.02      # m/s
     still_frames: int = 5          # consecutive still frames needed
@@ -60,7 +65,8 @@ def measure(track_id, samples):
 
 
 class ZoneStopper:
-    """Boxes need: track_id, x, y, z, length, width, height, yaw, vx, vy, velocity_valid."""
+    """Boxes need: track_id, x, y, z, length, width, height, yaw, vx, vy, velocity_valid.
+    Unrecognised objects need: x_min, x_max, y_min, y_max."""
 
     def __init__(self, settings=StopperSettings()):
         self.settings = settings
@@ -71,6 +77,7 @@ class ZoneStopper:
         self.pick_active = False
         self.served, self.approaching = set(), set()
         self.target, self.samples = None, []
+        self.unknown_count = 0
         self.stamp = self.stop_stamp = self.seen_stamp = None
         self.last_frame = self.stop_time = None
 
@@ -115,6 +122,7 @@ class ZoneStopper:
             return []
         self.served.add(self.target)
         self.target, self.samples, self.last_frame = None, [], now
+        self.unknown_count = 0
         self._to('running')
         return [('belt', True)]
 
@@ -147,7 +155,7 @@ class ZoneStopper:
             return self._fault(f'no camera tracking for {self.settings.watchdog} s', now)
         return []
 
-    def frame(self, stamp, boxes, now):
+    def frame(self, stamp, boxes, now, unrecognised=()):
         previous, self.stamp = self.stamp, stamp
         self.last_frame = now
         if self.state in ('idle', 'fault'):
@@ -155,10 +163,22 @@ class ZoneStopper:
         if previous is not None and stamp < previous:
             return self._fault('camera time went backwards (simulation restarted?)', now)
         if self.state == 'running':
-            return self._running(stamp, boxes, now)
+            return self._unknown(unrecognised, now) or self._running(stamp, boxes, now)
         if self.state == 'stopping':
             return self._stopping(stamp, boxes, now)
         return []
+
+    def _unknown(self, regions, now):
+        """Do not let something that cannot be measured ride on and fall off the end. One already past the zone when it
+        is first seen is not stopped (like a box that is past the stop position)."""
+        s = self.settings
+        there = [r for r in regions if s.unknown_x <= (r.x_min + r.x_max) / 2 <= s.zone_x_max]
+        self.unknown_count = self.unknown_count + 1 if there else 0
+        if self.unknown_count < s.unknown_frames:
+            return []
+        r = there[0]
+        return self._fault(f'unrecognised object in the pick zone (x {r.x_min:.2f} to {r.x_max:.2f}, '
+                           f'y {r.y_min:.2f} to {r.y_max:.2f}): remove it, then disable', now)
 
     def _running(self, stamp, boxes, now):
         s = self.settings

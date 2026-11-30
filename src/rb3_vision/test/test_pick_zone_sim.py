@@ -220,3 +220,65 @@ class TestPickZone(unittest.TestCase):
         self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
         self.spin_until(lambda: self.states[-1] == "idle", 10, "disable did not clear the fault")
         print("V4 camera lost: fault, belt off, stays off until disabled")
+
+    # ---- unrecognised objects: {case: (boxes as (model, x offset from the large one, Gazebo z), yaw, x offset of the
+    # middle of the whole object from the large box)}
+    UNKNOWN = {"small stacked on large": ([("pkg_l1", 0.0, BELT_TOP + 0.127), ("pkg_s2", 0.02, BELT_TOP + 0.327)], 0, 0.0),
+               "small touching large": ([("pkg_l1", 0.0, BELT_TOP + 0.127), ("pkg_s2", 0.2505, BELT_TOP + 0.077)], 0, 0.075),
+               "stacked, turned 30 deg": ([("pkg_l1", 0.0, BELT_TOP + 0.127), ("pkg_s2", 0.0, BELT_TOP + 0.327)], 30, 0.0)}
+
+    def build_object(self, case, x):
+        layout, yaw, _ = self.UNKNOWN[case]
+        for model, dx, z in layout:
+            set_pose(model, x + dx, 0.70, z, yaw)
+            self.spin_sim(0.4)
+        self.spin_sim(1.2)
+
+    def wait_unknown_fault(self, case, held_before):
+        """The belt must stop with the whole object still on it and its middle before the stop position of a box."""
+        self.spin_until(lambda: self.states[-1].startswith("fault"), 90, f"{case}: the belt did not stop")
+        self.assertIn("unrecognised object", self.states[-1])
+        self.spin_sim(1.0)
+        layout, _, offset = self.UNKNOWN[case]
+        where = {model: self.truth(model)[:3] for model, _, _ in layout}
+        middle = where["pkg_l1"][0] + offset
+        self.spin_sim(2.0)
+        for model, _, z in layout:
+            self.assertLess(math.dist(self.truth(model)[:3], where[model]), 0.003, f"{case}: {model} still moves")
+            self.assertLess(abs(self.truth(model)[2] - z), 0.012, f"{case}: {model} fell or tipped")
+        self.assertGreater(middle, -0.22, f"{case}: stopped too early")
+        self.assertLess(middle, -0.05, f"{case}: stopped too late (near x 0 the boxes can be seen apart)")
+        self.assertIs(self.belt_states[-1], False)
+        self.assertEqual(len(self.held), held_before, "an unrecognised object must not be reported as a held box")
+        self.assertFalse(self.call(self.resume, Trigger.Request()).success)
+        self.assertFalse(self.call(self.enable, SetBool.Request(data=True)).success)
+        return middle
+
+    def test_04_unrecognised_objects_stop_the_belt(self):
+        for case in self.UNKNOWN:
+            for attempt in (1, 2):
+                with self.subTest(case=case, attempt=attempt):
+                    self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
+                    self.park_all()
+                    self.build_object(case, -0.48)
+                    count = len(self.held)
+                    self.assertTrue(self.call(self.enable, SetBool.Request(data=True)).success)
+                    middle = self.wait_unknown_fault(case, count)
+                    print(f"STEP3 {case}, run {attempt}: belt stopped, middle of the object at x {middle:+.3f}")
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
+        self.spin_until(lambda: self.states[-1] == "idle", 10, "disable did not clear the fault")
+
+    def test_05_a_good_box_is_held_first_then_the_unrecognised_one_stops_the_belt(self):
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)
+        self.park_all()
+        self.build_object("small touching large", -0.57)         # its front is 7 cm behind the good box
+        self.put("pkg_s1", -0.10, 0.70, 0)
+        self.spin_sim(1.5)
+        count = len(self.held)
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=True)).success)
+        self.check_held(self.wait_held(count), "pkg_s1")
+        self.assertTrue(self.call(self.resume, Trigger.Request()).success)
+        self.spin_until(lambda: self.states[-1] != "holding", 20, "did not continue")
+        middle = self.wait_unknown_fault("small touching large", count + 1)
+        print(f"STEP3 queue: good box held first; after continue stopped for the object, its middle at x {middle:+.3f}")
+        self.assertTrue(self.call(self.enable, SetBool.Request(data=False)).success)

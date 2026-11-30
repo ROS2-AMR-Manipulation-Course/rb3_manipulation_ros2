@@ -207,3 +207,66 @@ def test_software_stop_faults_every_active_state_and_only_disable_leaves_it():
         reason = s.reason
         assert s.software_stop('again', 7.0) == [('belt', False)] and s.reason == reason
         assert s.disable() == [('belt', False)] and s.state == 'idle'
+
+
+def region(centre, length=0.35):
+    return SimpleNamespace(x_min=centre - length / 2, x_max=centre + length / 2, y_min=0.58, y_max=0.82)
+
+
+def unknown_frames(stopper, centres, start=1.0):
+    """One frame per entry (None: nothing unrecognised in it). Returns all actions."""
+    actions = []
+    for k, centre in enumerate(centres):
+        t = start + DT * k
+        actions += stopper.frame(t, [], t, [] if centre is None else [region(centre)])
+    return actions
+
+
+def running_stopper():
+    s = ZoneStopper()
+    s.enable(0.9)
+    return s
+
+
+def test_unrecognised_object_in_the_zone_stops_after_three_frames():
+    s = running_stopper()
+    assert unknown_frames(s, [0.01, 0.03]) == [] and s.state == 'running'
+    assert unknown_frames(s, [0.05], 1.0 + 2 * DT) == [('belt', False)]
+    assert s.state == 'fault' and 'unrecognised object' in s.reason and 'x -0.12 to 0.22' in s.reason
+    assert s.resume(2.0) == [] and s.enable(2.0) == [] and s.state == 'fault'
+    assert s.disable() == [('belt', False)] and s.state == 'idle'
+
+
+def test_frames_must_be_in_a_row():
+    s = running_stopper()
+    assert unknown_frames(s, [0.01, 0.03, None, 0.07, 0.09, None, 0.13, 0.15]) == [] and s.state == 'running'
+
+
+@pytest.mark.parametrize('centre', [-0.60, -0.30, -0.21, 0.26, 0.45])
+def test_unrecognised_object_before_the_line_or_past_the_zone_does_not_stop(centre):
+    s = running_stopper()
+    assert unknown_frames(s, [centre] * 20) == [] and s.state == 'running'
+
+
+def test_an_object_is_still_seen_after_disable_and_the_count_starts_again():
+    s = running_stopper()
+    unknown_frames(s, [0.01, 0.03])
+    s.disable()
+    s.enable(2.0)
+    assert unknown_frames(s, [0.05, 0.07], 2.1) == [] and s.state == 'running'
+
+
+def test_while_a_box_is_stopping_or_held_a_neighbour_does_not_fault_but_it_does_after_continue():
+    s = stopping()
+    assert unknown_frames(s, [0.10] * 5, 0.3) == [] and s.state == 'stopping'
+    s = feed(stopping(), 3.0, lambda t: [box()])
+    assert s.state == 'holding'
+    assert unknown_frames(s, [0.10] * 5, 20.0) == [] and s.state == 'holding'
+    s.resume(30.0)
+    assert unknown_frames(s, [0.10] * 3, 30.1) == [('belt', False)] and s.state == 'fault'
+
+
+@pytest.mark.parametrize('centre', [-0.20, -0.12, -0.01, 0.25])
+def test_the_line_for_unrecognised_objects_lies_before_the_stop_position(centre):
+    s = running_stopper()
+    assert unknown_frames(s, [centre] * 3) == [('belt', False)]

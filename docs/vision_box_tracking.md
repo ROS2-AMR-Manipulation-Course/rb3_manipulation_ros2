@@ -55,9 +55,23 @@ How it works (`rb3_vision/rb3_vision/zone_stopper.py`, parameters in `box_detect
 1. `running`: takes the foremost box that lies completely inside the zone along x and stops the belt when the box will reach x = 0 (speed x 0.15 s ahead).
 2. `stopping`: ignores readings for 1.0 s (the speed estimate lags), then needs 5 frames in a row below 0.02 m/s with positions within 5 mm.
 3. `holding`: publishes the median measurement of those frames on `/pick_zone/box` if the whole box is inside the zone. `continue` runs on; that box is not stopped again.
-4. `fault` (belt commanded off, stays until disabled): box passed the stop position, lost for 2 s, not still within 5 s, stopped outside the zone, no tracking messages for 2 s while running or stopping, belt reported running after a stop, conveyor command failed, or camera time going backwards.
+4. `fault` (belt commanded off, stays until disabled): an unrecognised object comes into the zone ([below](#stopping-for-unrecognised-objects-v5c-step-3)), box passed the stop position, lost for 2 s, not still within 5 s, stopped outside the zone, no tracking messages for 2 s while running or stopping, belt reported running after a stop, conveyor command failed, or camera time going backwards.
 
 `/pick_zone/box` is the last held measurement. **It stays latched after `continue` or disable: use it only while the state is `holding`.** The vacuum planner uses it (`pick_from_vision`).
+
+## Stopping for unrecognised objects (V5c step 3)
+While `running`, the stopper also looks at `unrecognised`. When the middle of such an object (the middle of its visible bounds) is between **x -0.20** (`unknown_x`) and the end of the zone (0.25) in **3 camera frames in a row** (`unknown_frames`), it stops the belt and goes to `fault: unrecognised object in the pick zone (...)`. Remove the object, then `set_enabled false`. While a box is `stopping` or `holding` this check is off (the picking program handles neighbours); it works again after `continue`.
+
+**Why the line is not at the middle of the zone:** almost under the camera, **one object can be reported as separate things**. The camera loses a thin strip around the higher box, so the points fall apart. In the first Gazebo tests, with the line at x 0: a small box stacked on a large one was held as a "box" 0.15 x 0.15 x 0.395 m (`unknown` size); of a small box touching a large one, only the large box was held, as a normal `large`; one turned stack made the stopper lose a "box" while stopping. Positions measured with still boxes: stacked: separate "box" with the large box at x -0.06 to -0.03; turned stack: at 0.00; touching: separate boxes at -0.12 and from -0.06 on. **This behaviour of the detector is not changed.** The earlier line only avoids it for boxes that arrive on the belt. A stack or touching boxes **put down under the camera** can still be reported as a box.
+
+| Test (**TESTED**, 2026-11-27) | Result |
+|---|---|
+| `test_zone_stopper`, made-up data (new: 3 frames in a row, before the line and past the zone, disable, neighbour while stopping or holding) | 33 of 33 stopper tests passed |
+| Gazebo, `test_pick_zone_sim`: stacked, touching, turned stack on the moving belt, 2 runs each; a good box ahead is held first, then the belt stops for the object after `continue` | three completed runs with the final code (2026-11-27 and 2026-11-30): in each, the belt stopped in all 6 single-object cases and in the queue case; object middles at x -0.146 to -0.126 |
+
+After this change these also passed: all 7 `rb3_vision` test files, 4 planning test files, the software stop (7 tests), 10 of 10 camera picks, and a fresh build from empty folders. In that software stop run the arm took 205 ms to stand still while carrying (120 ms in the earlier runs).
+
+**Not stopped:** an object whose middle is already past x 0.25 when first seen; anything listed only as `cut_off`, including an object too long to be seen whole; anything the camera does not report at all (see Limits); a neighbour reported as a separate box just ahead of a held box can ride off after `continue`, because it is then past the stop position. Only three kinds of object were tried. A small unrecognised object closely behind a good box may stop the belt before that box is held. **Not a safety function.**
 
 ## Limits
 - **Near the belt ends the camera sees tall boxes only partly** (a 0.25 m tall box is completely visible up to |x| = 0.653). Since V5a-2 such objects are not listed as boxes any more; their visible bounds are published as `cut_off` (see below). Before that, a large box there was reported up to 140 mm too short, or once not at all.

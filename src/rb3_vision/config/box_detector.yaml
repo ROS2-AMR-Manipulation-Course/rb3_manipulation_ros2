@@ -39,6 +39,8 @@ pick_zone_stopper:
     target_x: 0.0           # where the box centre should come to rest
     lead_time: 0.15         # s from a camera image to the belt standing still
     max_past_target: 0.05
+    unknown_x: -0.20        # an unrecognised object is stopped once its middle has come this far (not under the camera)
+    unknown_frames: 3       # ... in this many camera frames in a row
     settle_wait: 1.0        # s: the speed estimate lags after a stop
     still_speed: 0.02
     still_frames: 5

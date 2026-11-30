@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Stops the conveyor when a tracked box is in the pick zone and publishes its measurement once it is still.
+It also stops the belt (state "fault") when an unrecognised object comes into the pick zone.
 SIMULATION ONLY. It commands the conveyor service only, never a robot, and is NOT a safety function: if this node dies,
 nothing stops the belt.
 
@@ -64,7 +65,7 @@ class PickZoneStopper(Node):
                                          yaw=2 * math.atan2(q.z, q.w), vx=item.velocity.x, vy=item.velocity.y,
                                          velocity_valid=item.velocity_valid))
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        self.act(self.stopper.frame(stamp, boxes, time.monotonic()))
+        self.act(self.stopper.frame(stamp, boxes, time.monotonic(), msg.unrecognised))
 
     def on_belt(self, msg):
         self.act(self.stopper.belt_report(msg.data, time.monotonic()))
