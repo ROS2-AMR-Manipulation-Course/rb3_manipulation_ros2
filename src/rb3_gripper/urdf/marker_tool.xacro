@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  PLACEHOLDER marker / pencil drawing tool, simplified from the reference picture docs/images/drawing_gripper.png
+  PLACEHOLDER marker / pencil drawing tool, simplified from a reference picture (not in this repository)
   (flange adapter, a bracket that carries a cylindrical clamp beside the wrist, a pen through the clamp
   parallel to the tool axis). SIMULATION / FAKE HARDWARE ONLY. Every dimension and mass is invented from the
   picture's proportions. Rigid: no joints and no compliance. Replace with real holder / pen data before hardware use.

@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <!--
-  PLACEHOLDER 4-cup vacuum (suction) tool, simplified from the reference picture docs/images/vacuum_gripper.png
+  PLACEHOLDER 4-cup vacuum (suction) tool, simplified from a reference picture (not in this repository)
   (rectangular plate, round flange adapter in the middle, 4 bellows cups with push-in fittings).
-  The vendor STEP file (meshes/2_vacuum_gripper.STEP, a different 2-cup model) is NOT used: it needs a converter.
+  No vendor CAD file is used.
   SIMULATION / FAKE HARDWARE ONLY. Dimensions and masses are invented from the picture's proportions;
   replace with the real tool's datasheet before any hardware use. Rigid (no joints); suction is software (6b-2).
 
